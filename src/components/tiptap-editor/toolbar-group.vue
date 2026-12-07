@@ -1,7 +1,14 @@
 <script setup lang="ts">
   import MediaActionMenu from './media-action-menu.vue';
 
-  defineProps<{ collapsed?: boolean; visible: boolean; label: string; disabled?: boolean }>();
+  defineProps<{
+    collapsed?: boolean;
+    compact?: boolean;
+    iconOnly?: boolean;
+    visible: boolean;
+    label: string;
+    disabled?: boolean;
+  }>();
   const emit = defineEmits<{ (event: 'update:visible', value: boolean): void }>();
 </script>
 
@@ -9,6 +16,8 @@
   <MediaActionMenu
     v-if="collapsed"
     :visible="visible"
+    :icon-only="iconOnly"
+    :compact="compact"
     :label="label"
     :disabled="disabled"
     button-class="a9-toolbar-group-trigger"

@@ -1,0 +1,45 @@
+.a9-editor-popup.arco-popover-popup-content {
+  padding: 12px;
+  border-color: var(--color-fill-3);
+
+  .arco-popover-content {
+    margin: 0;
+  }
+}
+
+.a9-editor-popup.a9-editor-popup-list {
+  padding: 4px 0;
+
+  .a9-media-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    width: max-content;
+    min-width: 80px;
+    max-width: calc(100vw - 24px);
+  }
+
+  button[role^='menuitem'] {
+    justify-content: flex-start;
+    width: 100%;
+    height: 36px;
+    padding: 0 12px;
+    color: var(--color-text-1);
+    font-size: 14px;
+    border: 0;
+    border-radius: 0;
+  }
+
+  button[role^='menuitem']:is(:disabled, [aria-disabled='true']) {
+    color: var(--color-text-4);
+  }
+
+  button[role^='menuitem']:not(:disabled, [aria-disabled='true']):hover {
+    background: var(--color-fill-2);
+  }
+
+  button[role^='menuitem'][aria-checked='true'] {
+    color: rgb(var(--primary-6));
+    background: var(--color-primary-light-1);
+  }
+}

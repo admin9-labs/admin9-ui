@@ -3,6 +3,7 @@
   import type { TableColumnData } from '@arco-design/web-vue';
   import AuditAcceptance from './audit-acceptance.vue';
   import ImagePickerAcceptance from './image-picker-acceptance.vue';
+  import TiptapImportExample from './tiptap-import-example.vue';
   import ChatAcceptance from './chat-acceptance.vue';
   import {
     ACoverPicker,
@@ -126,7 +127,11 @@
   const editorMode = ref<'normal' | 'readonly' | 'disabled'>('normal');
   const chatFocused = new URLSearchParams(window.location.search).get('component') === 'chat';
   const tiptapFocused = new URLSearchParams(window.location.search).get('component') === 'tiptap-editor';
+  const compactPreview = tiptapFocused && new URLSearchParams(window.location.search).get('layout') === 'compact';
+  const editorWidth = ref(880);
+  const showEditorExtra = ref(true);
   const editorScenario = ref<'article' | 'acceptance'>('article');
+  const showAllEditorTools = computed(() => !compactPreview || editorScenario.value === 'acceptance');
   const articleValue = ref(
     [
       '<h1>把活动照片整理成一篇清晰的图文记录</h1>',
@@ -390,7 +395,7 @@
 <template>
   <AuditAcceptance v-if="auditFocused" />
   <div v-else-if="chatFocused" class="acceptance-shell is-component-focused"><ChatAcceptance /></div>
-  <div v-else class="acceptance-shell" :class="{ 'is-component-focused': tiptapFocused }">
+  <div v-else class="acceptance-shell" :class="{ 'is-component-focused': tiptapFocused, 'is-compact-preview': compactPreview }">
     <header v-if="!tiptapFocused" class="topbar">
       <div>
         <div class="product-name">@admin9-labs/admin9-ui</div>
@@ -730,26 +735,42 @@
             <!-- eslint-disable-next-line vue/no-v-html -->
             <div class="tiptap-manuscript__source" v-html="previewManuscript" />
           </details>
-          <ATiptapEditor
-            :key="editorScenario"
-            ref="htmlEditor"
-            v-model="tiptapValue"
-            :service="filePickerService"
-            :image-crop="editorImageCrop"
-            :readonly="editorMode === 'readonly'"
-            :disabled="editorMode === 'disabled'"
-            max-height="min(640px, 60dvh)"
-            :max-length="2000"
-            :can-upload-image="true"
-            :can-create-group="filePickerShowGroups"
-            can-delete-files
-            :can-move-files="filePickerShowGroups"
-            :can-upload-video="true"
-            :can-upload-audio="true"
-            placeholder="请输入正文"
-            data-testid="tiptap-editor"
-            @image-upload-state-change="htmlUploadState = $event"
-          />
+          <a-space v-if="compactPreview" wrap>
+            <label>
+              容器宽度上限 {{ editorWidth }}px
+              <input v-model.number="editorWidth" type="range" min="320" max="1280" data-testid="tiptap-container-width" />
+            </label>
+            <label><input v-model="showEditorExtra" type="checkbox" data-testid="tiptap-extra-toggle" /> 显示导入 Word</label>
+          </a-space>
+          <div data-testid="tiptap-container" :style="compactPreview ? { width: `min(100%, ${editorWidth}px)` } : undefined">
+            <ATiptapEditor
+              :key="editorScenario"
+              ref="htmlEditor"
+              v-model="tiptapValue"
+              :toolbar-layout="compactPreview ? 'compact' : undefined"
+              :show-audio="showAllEditorTools"
+              :show-attachment="showAllEditorTools"
+              :service="filePickerService"
+              :image-crop="editorImageCrop"
+              :readonly="editorMode === 'readonly'"
+              :disabled="editorMode === 'disabled'"
+              max-height="min(640px, 60dvh)"
+              :max-length="2000"
+              :can-upload-image="true"
+              :can-create-group="filePickerShowGroups"
+              can-delete-files
+              :can-move-files="filePickerShowGroups"
+              :can-upload-video="true"
+              :can-upload-audio="true"
+              placeholder="请输入正文"
+              data-testid="tiptap-editor"
+              @image-upload-state-change="htmlUploadState = $event"
+            >
+              <template v-if="compactPreview && showEditorExtra" #toolbar-extra="{ disabled, readonly }">
+                <TiptapImportExample :disabled="disabled || readonly" />
+              </template>
+            </ATiptapEditor>
+          </div>
           <a-space wrap>
             <a-button v-if="editorScenario === 'acceptance'" data-testid="tiptap-after-editor-focus-target"
               >编辑器后的操作</a-button

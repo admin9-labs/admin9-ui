@@ -33,6 +33,10 @@ input {
   width: min(1040px, calc(100% - 40px));
 }
 
+.acceptance-shell.is-compact-preview {
+  width: min(1360px, calc(100% - 40px));
+}
+
 .is-focused-acceptance {
   padding-top: 20px;
 }

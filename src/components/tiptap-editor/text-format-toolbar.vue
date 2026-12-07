@@ -1,14 +1,18 @@
 <script setup lang="ts">
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { ColorPicker } from '@arco-design/web-vue';
-  import { IconFontColors, IconHighlight, IconDown } from '@arco-design/web-vue/es/icon';
+  import { IconFontColors, IconHighlight, IconDown, IconMenuUnfold, IconLineHeight } from '@arco-design/web-vue/es/icon';
   import type { Editor, EditorEvents } from '@tiptap/core';
   import type { SelectionBookmark, Transaction } from '@tiptap/pm/state';
   import type { Mark } from '@tiptap/pm/model';
   import { closeHistory } from '@tiptap/pm/history';
   import { useI18n } from 'vue-i18n';
+  import CompactColorMenu from './compact-color-menu.vue';
+  import MediaActionMenu from './media-action-menu.vue';
   import TextSpacingOptions from './text-spacing-options.vue';
   import ToolbarTooltip from './toolbar-tooltip.vue';
+  import { navigateMenu, useMenuFocus } from './menu-focus';
+  import { selectedTextBlocks } from './text-blocks';
   import mapDraftSelection from './draft-selection';
   import {
     readBlockFormat,
@@ -25,7 +29,9 @@
       editor?: Editor;
       disabled: boolean;
       showHighlight?: boolean;
-      section?: 'all' | 'size' | 'colors' | 'spacing';
+      section?: 'all' | 'size' | 'colors' | 'color' | 'highlight' | 'spacing';
+      compact?: boolean;
+      spacingKey?: 'firstLineIndent' | 'lineHeight' | 'letterSpacing';
       embedded?: boolean;
     }>(),
     { showHighlight: true, section: 'all', embedded: false }
@@ -91,15 +97,12 @@
     const rect = triggers.get(overlay.value)?.getBoundingClientRect();
     if (rect) availableHeight.value = Math.max(80, Math.max(rect.top, window.innerHeight - rect.bottom) - 48);
   };
+  const menuFocus = useMenuFocus();
   const focusPanel = (kind: Overlay) => {
     nextTick(() => {
       if (overlay.value !== kind) return;
       const panel = panels.get(kind);
-      const selected = panel?.querySelector<HTMLElement>('[aria-checked="true"]:not([disabled]):not([aria-disabled="true"])');
-      const first = panel?.querySelector<HTMLElement>(
-        'input:not(:disabled):not([readonly]), button:not(:disabled), [role="menuitemradio"]:not([aria-disabled="true"])'
-      );
-      (selected ?? first ?? panel)?.focus({ preventScroll: true });
+      menuFocus.focusPanel(panel?.querySelector<HTMLElement>('.a9-spacing-options') ?? panel);
     });
   };
   const registerPanel = (kind: Overlay, element: unknown) => {
@@ -216,7 +219,7 @@
   const stateLabel = (key: string, value: string) => {
     if (value === 'unavailable')
       return text(key === 'firstLineIndent' || key === 'lineHeight' ? 'textBlockOnly' : 'textFormatUnavailable');
-    if (value === 'mixed') return text('mixedFormat');
+    if (value === 'mixed') return props.compact ? '' : text('mixedFormat');
     if (value === 'default-highlight') return text('defaultHighlight');
     if (!value) {
       const defaults: Record<string, string> = {
@@ -233,18 +236,61 @@
       );
     return value;
   };
+  // Inherited sizes are a view of the rendered document. The menu's checked option
+  // still comes from the mark, so inspecting a paragraph never creates a text style.
+  const displayedSize = computed(() => {
+    const { value } = current.value.fontSize;
+    if (value === 'unavailable') return props.compact ? '—' : text('fontSize');
+    if (!props.compact && value === 'mixed') return text('mixedFormat');
+    if (!props.compact) return value || text('formatDefault');
+    const state = bookmark ? selectionState.value : editorSnapshot.value.state;
+    const view = props.editor?.view;
+    if (!state || !view) return '—';
+    const { selection } = state;
+    const sizeAt = (node: Node | null) => {
+      const element = node instanceof Element ? node : node?.parentElement;
+      return element && element.ownerDocument.defaultView?.getComputedStyle(element).fontSize;
+    };
+    if (selection.empty && !state.storedMarks) {
+      const { node } = view.domAtPos(selection.head, selection.$head.parentOffset ? -1 : 1);
+      return sizeAt(node) || value || '—';
+    }
+    if (value && value !== 'mixed') return value;
+    const blocks = selectedTextBlocks(state);
+    const last = blocks[blocks.length - 1];
+    if (!last) return '—';
+    // Clearing the caret's size affects the next input even inside a sized span.
+    if (selection.empty) return sizeAt(view.nodeDOM(last.pos)) || '—';
+    const end = Math.min(selection.to, last.pos + 1 + last.node.content.size);
+    const { node } = view.domAtPos(Math.max(last.pos + 1, end), -1);
+    return sizeAt(node) || sizeAt(view.nodeDOM(last.pos)) || '—';
+  });
+  watch(
+    () => props.compact && props.section === 'size' && props.editor,
+    (editor, _previous, cleanup) => {
+      if (!editor || editor.isDestroyed || typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(() => {
+        revision.value += 1;
+      });
+      observer.observe(editor.view.dom);
+      cleanup(() => observer.disconnect());
+    },
+    { immediate: true, flush: 'post' }
+  );
   const spacingControls = computed(() => {
     if (!props.editor?.extensionManager.extensions.some((extension) => extension.name === 'a9TextFormat')) return [];
     return [
       { key: 'firstLineIndent', values: firstLineIndents },
       { key: 'lineHeight', values: lineHeights },
       { key: 'letterSpacing', values: letterSpacings },
-    ].map((control) => {
-      let state: FormatState = { value: 'unavailable', partial: false };
-      if (control.key === 'letterSpacing') state = current.value.letterSpacing;
-      else if (selectionState.value) state = readBlockFormat(selectionState.value, control.key);
-      return { ...control, ...state, label: text(control.key), description: stateLabel(control.key, state.value) };
-    });
+    ]
+      .filter((control) => !props.spacingKey || props.spacingKey === control.key)
+      .map((control) => {
+        let state: FormatState = { value: 'unavailable', partial: false };
+        if (control.key === 'letterSpacing') state = current.value.letterSpacing;
+        else if (selectionState.value) state = readBlockFormat(selectionState.value, control.key);
+        return { ...control, ...state, label: text(control.key), description: stateLabel(control.key, state.value) };
+      });
   });
   const spacingProps = computed(() => ({
     controls: spacingControls.value,
@@ -261,7 +307,9 @@
     [
       { key: 'color' as const, label: text('textColor') },
       { key: 'highlight' as const, label: text('highlight') },
-    ].filter((palette) => palette.key !== 'highlight' || props.showHighlight)
+    ].filter(
+      (palette) => (palette.key !== 'highlight' || props.showHighlight) && (shown('colors') || palette.key === props.section)
+    )
   );
   const open = (kind: Overlay, visible: boolean) => {
     if (!visible) {
@@ -333,17 +381,6 @@
     if (value !== 'default' && (typeof value !== 'string' || !fontSizes.includes(value))) return;
     apply((state) => setInlineFormat(state, 'fontSize', value === 'default' ? null : (value as string)));
   };
-  const navigateSize = (event: KeyboardEvent) => {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const options = Array.from(
-      (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="menuitemradio"]:not([aria-disabled="true"])')
-    );
-    let index = options.indexOf(document.activeElement as HTMLElement) + (event.key === 'ArrowDown' ? 1 : -1);
-    if (event.key === 'Home') index = 0;
-    if (event.key === 'End') index = options.length - 1;
-    options[(index + options.length) % options.length]?.focus();
-  };
   const applySpacing = (key: string, value: string) => {
     const control = spacingControls.value.find((item) => item.key === key);
     if (!control || control.value === 'unavailable' || (value !== 'default' && !control.values.includes(value))) return;
@@ -358,11 +395,32 @@
     if (!reset && (!draftTouched.value || draftInputInvalid.value || !color)) return;
     apply((state) => setInlineFormat(state, key, reset ? null : color));
   };
+  const applyCompactColor = (key: 'color' | 'highlight', color: string | null) => {
+    if (!overlay.value) captureSelection();
+    apply((state) => setInlineFormat(state, key, color));
+  };
   defineExpose({ close, captureSelection });
 </script>
 
 <template>
-  <template v-if="shown('colors')">
+  <template v-if="compact">
+    <CompactColorMenu
+      v-for="palette in palettes"
+      :key="palette.key"
+      :kind="palette.key"
+      :label="palette.label"
+      :visible="overlay === palette.key"
+      :disabled="disabled || current[palette.key].value === 'unavailable'"
+      :hint="
+        current[palette.key].partial
+          ? text(current[palette.key].hasEmpty ? 'existingTextOnly' : 'partialTextFormat')
+          : undefined
+      "
+      @visible="open(palette.key, $event)"
+      @apply="applyCompactColor(palette.key, $event)"
+    />
+  </template>
+  <template v-else-if="palettes.length">
     <a-popover
       v-for="palette in palettes"
       :key="palette.key"
@@ -371,7 +429,10 @@
       position="bottom"
       @popup-visible-change="open(palette.key, $event)"
     >
-      <ToolbarTooltip :content="`${palette.label}：${stateLabel(palette.key, current[palette.key].value)}`">
+      <ToolbarTooltip
+        :suppressed="overlay === palette.key"
+        :content="`${palette.label}：${stateLabel(palette.key, current[palette.key].value)}`"
+      >
         <a-button
           :ref="(element: unknown) => registerTrigger(palette.key, element)"
           size="small"
@@ -380,19 +441,24 @@
           :aria-label="palette.label"
           :aria-description="stateLabel(palette.key, current[palette.key].value)"
           :aria-expanded="overlay === palette.key"
+          v-on="menuFocus.triggerEvents"
           @mousedown.prevent
           @keydown.down.prevent="open(palette.key, true)"
           @keydown.esc.stop.prevent="close(true)"
         >
-          <span class="a9-text-color-icon">
-            <IconFontColors v-if="palette.key === 'color'" />
-            <IconHighlight v-else />
-            <span
-              class="a9-text-color-swatch"
-              :style="{ backgroundColor: normalizeTextColor(current[palette.key].value) || undefined }"
-            />
-          </span>
-          <span v-if="current[palette.key].value === 'mixed'" class="a9-text-format-state">{{ text('mixedFormat') }}</span>
+          <template #icon
+            ><span class="a9-text-color-icon">
+              <IconFontColors v-if="palette.key === 'color'" />
+              <IconHighlight v-else />
+              <span
+                class="a9-text-color-swatch"
+                :style="{ backgroundColor: normalizeTextColor(current[palette.key].value) || undefined }"
+              />
+            </span>
+          </template>
+          <template v-if="current[palette.key].value === 'mixed'" #default>
+            <span class="a9-text-format-state">{{ text('mixedFormat') }}</span>
+          </template>
         </a-button>
       </ToolbarTooltip>
       <template #content>
@@ -454,14 +520,47 @@
       </template>
     </a-popover>
   </template>
+  <MediaActionMenu
+    v-if="compact && shown('size')"
+    compact
+    :visible="overlay === 'size'"
+    :label="text('fontSize')"
+    :disabled="disabled"
+    :unavailable="current.fontSize.value === 'unavailable'"
+    @update:visible="open('size', $event)"
+  >
+    <template #trigger>
+      <span class="a9-compact-toolbar__label">
+        <span v-for="size in fontSizes" :key="size" :data-label="size" aria-hidden="true" />
+        <span>{{ displayedSize }}</span>
+      </span>
+    </template>
+    <p v-if="current.fontSize.partial" class="a9-text-format-hint">{{
+      text(current.fontSize.hasEmpty ? 'existingTextOnly' : 'partialTextFormat')
+    }}</p>
+    <a-button
+      v-for="size in ['default', ...fontSizes]"
+      :key="size"
+      type="text"
+      role="menuitemradio"
+      :aria-checked="current.fontSize.value === (size === 'default' ? '' : size)"
+      @click="applySize(size)"
+    >
+      {{ size === 'default' ? text('followParagraph') : size }}
+    </a-button>
+  </MediaActionMenu>
   <a-dropdown
-    v-if="shown('size')"
+    v-else-if="shown('size')"
+    position="bottom"
     :popup-visible="overlay === 'size'"
     trigger="click"
     @popup-visible-change="open('size', $event)"
     @select="applySize"
   >
-    <ToolbarTooltip :content="`${text('fontSize')}：${stateLabel('fontSize', current.fontSize.value)}`">
+    <ToolbarTooltip
+      :suppressed="overlay === 'size'"
+      :content="`${text('fontSize')}：${stateLabel('fontSize', current.fontSize.value)}`"
+    >
       <a-button
         :ref="(element: unknown) => registerTrigger('size', element)"
         class="a9-text-format-size"
@@ -471,18 +570,16 @@
         :aria-label="text('fontSize')"
         :aria-description="stateLabel('fontSize', current.fontSize.value)"
         :aria-expanded="overlay === 'size'"
+        @click.capture.stop="
+          menuFocus.triggerEvents.clickCapture($event);
+          open('size', overlay !== 'size');
+        "
+        @keydown="menuFocus.triggerEvents.keydown"
         @mousedown.prevent
-        @click.stop="open('size', overlay !== 'size')"
         @keydown.down.prevent="open('size', true)"
         @keydown.esc.stop.prevent="close(true)"
       >
-        {{
-          current.fontSize.value === 'unavailable'
-            ? text('fontSize')
-            : current.fontSize.value
-            ? stateLabel('fontSize', current.fontSize.value)
-            : text('formatDefault')
-        }}<IconDown class="a9-text-format-arrow" />
+        {{ displayedSize }}<IconDown class="a9-text-format-arrow" />
       </a-button>
     </ToolbarTooltip>
     <template #content>
@@ -490,7 +587,8 @@
         :ref="(element: unknown) => registerPanel('size', element)"
         :style="panelStyle"
         tabindex="-1"
-        @keydown="navigateSize"
+        class="a9-text-size-options"
+        @keydown="navigateMenu"
         @keydown.esc.stop.prevent="close(true)"
       >
         <p v-if="current.fontSize.partial" class="a9-text-format-hint">{{
@@ -515,6 +613,54 @@
   </a-dropdown>
   <template v-if="shown('spacing') && spacingControls.length">
     <TextSpacingOptions v-if="embedded" v-bind="spacingProps" @select="applySpacing" />
+    <ToolbarTooltip v-else-if="compact && spacingKey === 'firstLineIndent'" :content="text(spacingKey)">
+      <a-button
+        size="small"
+        :type="spacingControls[0].value === '2em' ? 'primary' : 'text'"
+        :disabled="disabled || spacingControls[0].value === 'unavailable'"
+        :aria-label="text(spacingKey)"
+        :aria-pressed="spacingControls[0].value === '2em'"
+        @mousedown.prevent
+        @click="
+          captureSelection();
+          applySpacing(spacingKey, spacingControls[0].value === '2em' ? '0em' : '2em');
+        "
+      >
+        <template #icon><IconMenuUnfold /></template>
+      </a-button>
+    </ToolbarTooltip>
+    <MediaActionMenu
+      v-else-if="compact && spacingKey"
+      compact
+      icon-only
+      :label="text(spacingKey)"
+      :visible="overlay === 'spacing'"
+      :disabled="disabled"
+      :unavailable="spacingControls[0].value === 'unavailable'"
+      @update:visible="open('spacing', $event)"
+    >
+      <template #trigger>
+        <IconLineHeight v-if="spacingKey === 'lineHeight'" /><span v-else aria-hidden="true">|A|</span>
+      </template>
+      <p v-if="spacingControls[0].partial" class="a9-text-format-hint">{{
+        text(
+          spacingControls[0].hasEmpty
+            ? 'existingTextOnly'
+            : spacingKey === 'letterSpacing'
+            ? 'partialTextFormat'
+            : 'partialBlockFormat'
+        )
+      }}</p>
+      <a-button
+        v-for="value in ['default', ...spacingControls[0].values]"
+        :key="value"
+        type="text"
+        role="menuitemradio"
+        :aria-checked="spacingControls[0].value === (value === 'default' ? '' : value)"
+        @click="applySpacing(spacingKey, value)"
+        >{{ value === 'default' ? text('formatDefault') : value }}</a-button
+      >
+    </MediaActionMenu>
     <a-popover
       v-else
       :popup-visible="overlay === 'spacing'"
@@ -522,19 +668,24 @@
       position="bottom"
       @popup-visible-change="open('spacing', $event)"
     >
-      <a-button
-        :ref="(element: unknown) => registerTrigger('spacing', element)"
-        size="small"
-        type="text"
-        :disabled="disabled"
-        :aria-label="text('typography')"
-        :aria-expanded="overlay === 'spacing'"
-        @mousedown.prevent
-        @keydown.down.prevent="open('spacing', true)"
-        @keydown.esc.stop.prevent="close(true)"
-      >
-        {{ text('typography') }}<IconDown class="a9-text-format-arrow" />
-      </a-button>
+      <ToolbarTooltip :suppressed="overlay === 'spacing'" :content="text('typography')">
+        <a-button
+          :ref="(element: unknown) => registerTrigger('spacing', element)"
+          class="a9-spacing-trigger"
+          size="small"
+          type="text"
+          :disabled="disabled"
+          :aria-label="text('typography')"
+          aria-haspopup="menu"
+          :aria-expanded="overlay === 'spacing'"
+          v-on="menuFocus.triggerEvents"
+          @mousedown.prevent
+          @keydown.down.prevent="open('spacing', true)"
+          @keydown.esc.stop.prevent="close(true)"
+        >
+          {{ text('typography') }}<IconDown class="a9-text-format-arrow" />
+        </a-button>
+      </ToolbarTooltip>
       <template #content>
         <div
           :ref="(element: unknown) => registerPanel('spacing', element)"
@@ -549,6 +700,22 @@
 </template>
 
 <style scoped lang="less">
+  .a9-text-palette,
+  .a9-text-size-options {
+    outline: none;
+  }
+
+  .a9-text-size-options :deep([aria-checked='true']) {
+    color: rgb(var(--primary-6));
+    background: var(--color-primary-light-1);
+  }
+
+  .a9-text-size-options :deep([role='menuitemradio']:focus-visible) {
+    outline: 2px solid rgb(var(--primary-6));
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+
   .a9-text-format-arrow {
     margin-left: 4px;
     font-size: 10px;

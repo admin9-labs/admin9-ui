@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- ATiptapEditor 支持通过 `toolbar-layout="compact"` 启用文章工具栏，撤销和重做置于最左侧，常用操作与 `toolbar-extra` 扩展随容器宽度排列。
+
 ## [0.31.1] - 2026-11-26
 
 ### Changed

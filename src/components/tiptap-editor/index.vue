@@ -13,7 +13,18 @@
     type Ref,
   } from 'vue';
   import { FormItem, Message, useFormItem } from '@arco-design/web-vue';
-  import { IconMore, IconQuestionCircle, IconLoading } from '@arco-design/web-vue/es/icon';
+  import {
+    IconAlignLeft,
+    IconAlignCenter,
+    IconAlignRight,
+    IconMenu,
+    IconVideoCamera,
+    IconSound,
+    IconAttachment,
+    IconMore,
+    IconQuestionCircle,
+    IconLoading,
+  } from '@arco-design/web-vue/es/icon';
   import { Extension, isNodeEmpty, type Editor, type Extensions } from '@tiptap/core';
   import CharacterCount from '@tiptap/extension-character-count';
   import Placeholder from '@tiptap/extension-placeholder';
@@ -42,6 +53,10 @@
   import { selectedTextBlocks, canConvertTextBlock, convertSelectedTextBlocks } from './text-blocks';
   import TextFormatToolbar from './text-format-toolbar.vue';
   import MediaActionMenu from './media-action-menu.vue';
+  import { useMenuFocus } from './menu-focus';
+  import DefaultToolbar from './default-toolbar.vue';
+  import { compactPanelPopup } from './compact-popup';
+  import CompactToolbar from './compact-toolbar.vue';
   import ToolbarGroup from './toolbar-group.vue';
   import ToolbarTooltip from './toolbar-tooltip.vue';
   import createCharacterLimit from './character-limit';
@@ -79,6 +94,7 @@
 
   const props = withDefaults(
     defineProps<{
+      toolbarLayout?: 'default' | 'compact';
       additionalExtensions?: Extensions;
       documentAttributes?: Record<string, unknown>;
       showHighlight?: boolean;
@@ -105,6 +121,7 @@
       defaultImageDisplay?: TiptapImageDisplay;
     }>(),
     {
+      toolbarLayout: 'default',
       showHighlight: true,
       showAudio: true,
       showAttachment: true,
@@ -207,6 +224,7 @@
   const tableColumns = ref(1);
   const tableTriggerRef = ref<{ $el: HTMLButtonElement }>();
   const tablePickerRef = ref<HTMLElement>();
+  const tablePickerFocus = useMenuFocus();
   const tableSizeLabel = computed(() =>
     t('admin9Ui.tiptapEditor.tableSize', { rows: tableRows.value, columns: tableColumns.value })
   );
@@ -604,11 +622,12 @@
   });
   const audioWidthLabel = (width: TiptapAudioWidth) => t(`admin9Ui.tiptapEditor.${audioWidthLocaleKeys[width]}`);
   const inlineSizeLabel = (size: TiptapInlineImageSize) => t(`admin9Ui.tiptapEditor.${inlineSizeLocaleKeys[size]}`);
+  const compact = computed(() => props.toolbarLayout === 'compact');
   const blockLabel = computed(() => {
     const blocks = editor.value ? selectedTextBlocks(editor.value.state, true) : [];
-    const values = new Set(blocks.map(({ node }) => (node.type.name === 'heading' ? `H${node.attrs.level}` : node.type.name)));
-    if (values.size > 1) return t('admin9Ui.tiptapEditor.mixedFormat');
-    const value = [...values][0] ?? 'paragraph';
+    const values = blocks.map(({ node }) => (node.type.name === 'heading' ? `H${node.attrs.level}` : node.type.name));
+    if (!compact.value && new Set(values).size > 1) return t('admin9Ui.tiptapEditor.mixedFormat');
+    const value = values[values.length - 1] ?? 'paragraph';
     return /^H[1-6]$/.test(value) ? value : t(`admin9Ui.tiptapEditor.${value}`);
   });
   const toCssSize = (value: number | string) => (typeof value === 'number' ? `${value}px` : value);
@@ -730,9 +749,28 @@
 
   const blockMenuVisible = ref(false);
   const toolbarRef = ref<HTMLElement>();
+  const toolbarLayoutRef = ref<{ focusTool?: (key: string) => void }>();
   const toolbarWidth = ref(1000);
-  const toolbarWide = computed(() => toolbarWidth.value >= 960);
-  const toolbarNarrow = computed(() => toolbarWidth.value < 640);
+  const toolbarWide = computed(() => compact.value || toolbarWidth.value >= 960);
+  const toolbarNarrow = computed(() => !compact.value && toolbarWidth.value < 640);
+  const quoteLabel = computed(() => t(`admin9Ui.tiptapEditor.${compact.value ? 'paragraphQuote' : 'blockquote'}`));
+  const compactSpacing = ['firstLineIndent', 'lineHeight', 'letterSpacing'] as const;
+  const compactGroups = computed(() => [
+    ['undo', 'redo', 'clearFormat', 'formatPainter'],
+    ['block', 'fontSize'],
+    ['bold', 'italic', 'underline', 'strike', 'textColor', ...(props.showHighlight ? ['highlight'] : [])],
+    ['alignment', ...compactSpacing],
+    ['bulletList', 'orderedList', 'blockquote'],
+    [
+      ...(resolvedFileService.value ? ['image', 'video'] : []),
+      'link',
+      'table',
+      'horizontalRule',
+      ...(resolvedFileService.value && props.showAudio ? ['audio'] : []),
+      ...(resolvedFileService.value && props.showAttachment ? ['attachment'] : []),
+    ],
+    ['extra'],
+  ]);
   const toolbarMenu = ref('');
   const tableActionsVisible = ref(false);
   const linkTriggerRef = ref<{ $el: HTMLButtonElement }>();
@@ -777,6 +815,15 @@
     if ((event.target as HTMLElement).closest('button')) event.preventDefault();
   };
   const mediaAlignLabel = (align: string) => t(`admin9Ui.tiptapEditor.align${align.charAt(0).toUpperCase()}${align.slice(1)}`);
+  const alignmentIcons: Record<string, typeof IconAlignLeft> = {
+    default: IconAlignLeft,
+    left: IconAlignLeft,
+    center: IconAlignCenter,
+    right: IconAlignRight,
+    justify: IconMenu,
+  };
+  const compactMediaTypes = ['video', 'audio', 'attachment'] as const;
+  const mediaIcons = { video: IconVideoCamera, audio: IconSound, attachment: IconAttachment };
   const textAlignments = ['default', 'left', 'center', 'right', 'justify'];
   const canAlignText = computed(() => Boolean(editor.value && selectedTextBlocks(editor.value.state).length));
   const alignmentState = computed(() => {
@@ -837,7 +884,7 @@
   const toggleDescription = (state: ReturnType<typeof summarizeToggle>, block = false) => {
     if (!state.available) return t(`admin9Ui.tiptapEditor.${block ? 'textBlockOnly' : 'textFormatUnavailable'}`);
     const descriptions = [];
-    if (state.pressed === 'mixed') descriptions.push(t('admin9Ui.tiptapEditor.mixedFormat'));
+    if (!compact.value && state.pressed === 'mixed') descriptions.push(t('admin9Ui.tiptapEditor.mixedFormat'));
     if (state.partial) descriptions.push(t(`admin9Ui.tiptapEditor.${block ? 'partialBlockFormat' : 'partialTextFormat'}`));
     return descriptions.join(' · ') || undefined;
   };
@@ -906,8 +953,12 @@
     ({ attachment: attachmentPickerRef, video: videoPickerRef, audio: audioPickerRef })[kind].value?.open();
   };
   const focusTableTrigger = () => {
+    if (compact.value) {
+      toolbarLayoutRef.value?.focusTool?.('table');
+      return;
+    }
     const trigger = toolbarNarrow.value
-      ? toolbarRef.value?.querySelector<HTMLButtonElement>('[data-toolbar-menu="insert"] button')
+      ? toolbarRef.value?.querySelector<HTMLButtonElement>('.a9-tiptap-editor__toolbar-insert .a9-toolbar-group-trigger')
       : tableTriggerRef.value?.$el;
     trigger?.focus({ preventScroll: true });
   };
@@ -1041,16 +1092,11 @@
     tableRows.value = rows;
     tableColumns.value = columns;
   };
-  const focusTablePicker = async () => {
-    tablePopupVisible.value = true;
-    await nextTick();
-    tablePickerRef.value?.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus();
-  };
   const openNarrowTable = async () => {
     closeToolbarOverlays();
     await nextTick();
     if (editor.value?.isActive('table')) tableActionsVisible.value = true;
-    else await focusTablePicker();
+    else tablePopupVisible.value = true;
   };
   const insertTable = (rows: number, cols: number) => {
     if (!editor.value || !isEditable.value) return;
@@ -1082,11 +1128,12 @@
     const picker = event.currentTarget as HTMLElement;
     picker.querySelector<HTMLButtonElement>(`[data-table-size="${tableRows.value}-${tableColumns.value}"]`)?.focus();
   };
-  watch(tablePopupVisible, (visible) => {
-    if (visible) {
-      closeToolbarOverlays('table');
-      previewTable(1, 1);
-    }
+  watch(tablePopupVisible, async (visible) => {
+    if (!visible) return;
+    closeToolbarOverlays('table');
+    previewTable(1, 1);
+    await nextTick();
+    if (tablePopupVisible.value) tablePickerFocus.focusPanel(tablePickerRef.value);
   });
 
   const cancelLink = () => {
@@ -1094,7 +1141,8 @@
       editor.value.view.dispatch(editor.value.state.tr.setSelection(originalLinkBookmark.resolve(editor.value.state.doc)));
     }
     linkPopupVisible.value = false;
-    linkTriggerRef.value?.$el.focus({ preventScroll: true });
+    if (compact.value) toolbarLayoutRef.value?.focusTool?.('link');
+    else linkTriggerRef.value?.$el.focus({ preventScroll: true });
   };
   const prepareLink = () => {
     originalLinkBookmark = editor.value?.state.selection.getBookmark();
@@ -1608,133 +1656,145 @@
         v-if="!readonly"
         ref="toolbarRef"
         class="a9-tiptap-editor__toolbar"
-        :class="{ 'is-wide': toolbarWide, 'is-medium': !toolbarWide && !toolbarNarrow, 'is-narrow': toolbarNarrow }"
+        :class="
+          compact
+            ? { 'is-article-compact': true, 'is-compact-narrow': toolbarWidth < 640 }
+            : { 'is-wide': toolbarWide, 'is-medium': !toolbarWide && !toolbarNarrow, 'is-narrow': toolbarNarrow }
+        "
         role="toolbar"
         :aria-label="t('admin9Ui.tiptapEditor.toolbar')"
         @mousedown="preserveToolbarSelection"
       >
-        <div class="a9-tiptap-editor__toolbar-blocks a9-tiptap-editor__tool-group">
-          <MediaActionMenu
-            v-model:visible="blockMenuVisible"
-            :label="blockLabel"
-            :disabled="interactionDisabled"
-            :unavailable="blockOptions.every((option) => option.disabled)"
-            :description="
-              blockOptions.every((option) => option.disabled) ? t('admin9Ui.tiptapEditor.textBlockOnly') : undefined
-            "
-            button-class="a9-tiptap-editor__block-menu"
+        <component
+          :is="compact ? CompactToolbar : DefaultToolbar"
+          ref="toolbarLayoutRef"
+          v-bind="compact ? { groups: compactGroups } : { toolbarWide, toolbarNarrow, interactionDisabled, toolbarMenu }"
+          @menu="setToolbarMenu"
+        >
+          <template #block
+            ><MediaActionMenu
+              v-model:visible="blockMenuVisible"
+              :compact="compact"
+              :label="blockLabel"
+              :disabled="interactionDisabled"
+              :unavailable="blockOptions.every((option) => option.disabled)"
+              :description="
+                blockOptions.every((option) => option.disabled) ? t('admin9Ui.tiptapEditor.textBlockOnly') : undefined
+              "
+              button-class="a9-tiptap-editor__block-menu"
+            >
+              <template #trigger>
+                <span v-if="compact" class="a9-compact-toolbar__label">
+                  <span
+                    v-for="key in ['paragraph', 'codeBlock', 'heading1', 'heading2', 'heading3']"
+                    :key="key"
+                    :data-label="t(`admin9Ui.tiptapEditor.${key}`)"
+                    aria-hidden="true"
+                  />
+                  <span>{{ blockLabel }}</span>
+                </span>
+                <template v-else>{{ blockLabel }}</template>
+              </template>
+              <a-button
+                v-for="option in blockOptions"
+                :key="option.level"
+                type="text"
+                role="menuitemradio"
+                :aria-checked="option.active"
+                :disabled="option.disabled"
+                :title="option.disabled ? t('admin9Ui.tiptapEditor.blockConversionUnavailable') : undefined"
+                @click="setBlock(option.level)"
+              >
+                {{ option.label }}
+              </a-button>
+            </MediaActionMenu></template
           >
-            <template #trigger>{{ blockLabel }}</template>
-            <a-button
-              v-for="option in blockOptions"
-              :key="option.level"
-              type="text"
-              role="menuitemradio"
-              :aria-checked="option.active"
-              :disabled="option.disabled"
-              :title="option.disabled ? t('admin9Ui.tiptapEditor.blockConversionUnavailable') : undefined"
-              @click="setBlock(option.level)"
-            >
-              {{ option.label }}
-            </a-button>
-          </MediaActionMenu>
-          <TextFormatToolbar
-            :key="`${textFormatRevision}-size`"
-            :editor="editor"
-            :disabled="interactionDisabled"
-            :show-highlight="props.showHighlight"
-            section="size"
-            :embedded="false"
-            @open="openFormatOverlay"
-            @apply="finishToolbarAction"
-          />
-        </div>
-        <div class="a9-tiptap-editor__toolbar-basic a9-tiptap-editor__tool-group">
-          <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.bold')">
-            <a-button
-              size="small"
-              :type="markState('bold').pressed === true ? 'primary' : 'text'"
+          <template #fontSize
+            ><TextFormatToolbar
+              :key="`${textFormatRevision}-size`"
+              :editor="editor"
               :disabled="interactionDisabled"
-              :aria-label="t('admin9Ui.tiptapEditor.bold')"
-              :aria-pressed="markState('bold').pressed"
-              :aria-disabled="interactionDisabled || !markState('bold').available"
-              :aria-description="toggleDescription(markState('bold'))"
-              :title="toggleDescription(markState('bold'))"
-              @click="toggleTextMark('bold')"
-            >
-              <template #icon><icon-bold /></template
-              ><span v-if="markState('bold').pressed === 'mixed'" class="a9-toolbar-mixed" aria-hidden="true">−</span>
-            </a-button>
-          </ToolbarTooltip>
-          <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.italic')">
-            <a-button
-              size="small"
-              :type="markState('italic').pressed === true ? 'primary' : 'text'"
-              :disabled="interactionDisabled"
-              :aria-label="t('admin9Ui.tiptapEditor.italic')"
-              :aria-pressed="markState('italic').pressed"
-              :aria-disabled="interactionDisabled || !markState('italic').available"
-              :aria-description="toggleDescription(markState('italic'))"
-              :title="toggleDescription(markState('italic'))"
-              @click="toggleTextMark('italic')"
-            >
-              <template #icon><icon-italic /></template
-              ><span v-if="markState('italic').pressed === 'mixed'" class="a9-toolbar-mixed" aria-hidden="true">−</span>
-            </a-button>
-          </ToolbarTooltip>
-          <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.underline')">
-            <a-button
-              size="small"
-              :type="markState('underline').pressed === true ? 'primary' : 'text'"
-              :disabled="interactionDisabled"
-              :aria-label="t('admin9Ui.tiptapEditor.underline')"
-              :aria-pressed="markState('underline').pressed"
-              :aria-disabled="interactionDisabled || !markState('underline').available"
-              :aria-description="toggleDescription(markState('underline'))"
-              :title="toggleDescription(markState('underline'))"
-              @click="toggleTextMark('underline')"
-            >
-              <template #icon><icon-underline /></template
-              ><span v-if="markState('underline').pressed === 'mixed'" class="a9-toolbar-mixed" aria-hidden="true">−</span>
-            </a-button>
-          </ToolbarTooltip>
-          <a-tooltip v-if="toolbarWide" :content="t('admin9Ui.tiptapEditor.strike')">
-            <a-button
-              size="small"
-              :type="markState('strike').pressed === true ? 'primary' : 'text'"
-              :disabled="interactionDisabled"
-              :aria-label="t('admin9Ui.tiptapEditor.strike')"
-              :aria-pressed="markState('strike').pressed"
-              :aria-disabled="interactionDisabled || !markState('strike').available"
-              :aria-description="toggleDescription(markState('strike'))"
-              :title="toggleDescription(markState('strike'))"
-              @click="toggleTextMark('strike')"
-            >
-              <template #icon><icon-strikethrough /></template
-              ><span v-if="markState('strike').pressed === 'mixed'" class="a9-toolbar-mixed" aria-hidden="true">−</span>
-              <span v-if="!toolbarWide">{{ t('admin9Ui.tiptapEditor.strike') }}</span></a-button
-            >
-          </a-tooltip>
-          <TextFormatToolbar
-            :key="`${textFormatRevision}-colors`"
-            :editor="editor"
-            :disabled="interactionDisabled"
-            :show-highlight="props.showHighlight"
-            section="colors"
-            :embedded="false"
-            @open="openFormatOverlay"
-            @apply="finishToolbarAction"
-          />
-        </div>
-        <div class="a9-tiptap-editor__toolbar-text a9-tiptap-editor__tool-group">
-          <ToolbarGroup
-            :collapsed="!toolbarWide"
-            :visible="toolbarMenu === 'text'"
-            :label="t('admin9Ui.tiptapEditor.textMenu')"
-            :disabled="interactionDisabled"
-            @update:visible="setToolbarMenu('text', $event)"
+              :show-highlight="props.showHighlight"
+              :compact="compact"
+              section="size"
+              :embedded="false"
+              @open="openFormatOverlay"
+              @apply="finishToolbarAction"
+          /></template>
+          <template #bold
+            ><ToolbarTooltip :content="t('admin9Ui.tiptapEditor.bold')">
+              <a-button
+                size="small"
+                :type="markState('bold').pressed === true ? 'primary' : 'text'"
+                :disabled="interactionDisabled"
+                :aria-label="t('admin9Ui.tiptapEditor.bold')"
+                :aria-pressed="markState('bold').pressed"
+                :aria-disabled="interactionDisabled || !markState('bold').available"
+                :aria-description="toggleDescription(markState('bold'))"
+                :title="toggleDescription(markState('bold'))"
+                @click="toggleTextMark('bold')"
+              >
+                <template #icon
+                  ><icon-bold /><span
+                    v-if="!compact && markState('bold').pressed === 'mixed'"
+                    class="a9-toolbar-mixed"
+                    aria-hidden="true"
+                    >−</span
+                  ></template
+                >
+              </a-button>
+            </ToolbarTooltip></template
           >
-            <a-tooltip v-if="!toolbarWide" :content="t('admin9Ui.tiptapEditor.strike')">
+          <template #italic
+            ><ToolbarTooltip :content="t('admin9Ui.tiptapEditor.italic')">
+              <a-button
+                size="small"
+                :type="markState('italic').pressed === true ? 'primary' : 'text'"
+                :disabled="interactionDisabled"
+                :aria-label="t('admin9Ui.tiptapEditor.italic')"
+                :aria-pressed="markState('italic').pressed"
+                :aria-disabled="interactionDisabled || !markState('italic').available"
+                :aria-description="toggleDescription(markState('italic'))"
+                :title="toggleDescription(markState('italic'))"
+                @click="toggleTextMark('italic')"
+              >
+                <template #icon
+                  ><icon-italic /><span
+                    v-if="!compact && markState('italic').pressed === 'mixed'"
+                    class="a9-toolbar-mixed"
+                    aria-hidden="true"
+                    >−</span
+                  ></template
+                >
+              </a-button>
+            </ToolbarTooltip></template
+          >
+          <template #underline
+            ><ToolbarTooltip :content="t('admin9Ui.tiptapEditor.underline')">
+              <a-button
+                size="small"
+                :type="markState('underline').pressed === true ? 'primary' : 'text'"
+                :disabled="interactionDisabled"
+                :aria-label="t('admin9Ui.tiptapEditor.underline')"
+                :aria-pressed="markState('underline').pressed"
+                :aria-disabled="interactionDisabled || !markState('underline').available"
+                :aria-description="toggleDescription(markState('underline'))"
+                :title="toggleDescription(markState('underline'))"
+                @click="toggleTextMark('underline')"
+              >
+                <template #icon
+                  ><icon-underline /><span
+                    v-if="!compact && markState('underline').pressed === 'mixed'"
+                    class="a9-toolbar-mixed"
+                    aria-hidden="true"
+                    >−</span
+                  ></template
+                >
+              </a-button>
+            </ToolbarTooltip></template
+          >
+          <template #strike
+            ><ToolbarTooltip :content="t('admin9Ui.tiptapEditor.strike')">
               <a-button
                 size="small"
                 :type="markState('strike').pressed === true ? 'primary' : 'text'"
@@ -1746,12 +1806,32 @@
                 :title="toggleDescription(markState('strike'))"
                 @click="toggleTextMark('strike')"
               >
-                <template #icon><icon-strikethrough /></template
-                ><span v-if="markState('strike').pressed === 'mixed'" class="a9-toolbar-mixed" aria-hidden="true">−</span>
-                <span v-if="!toolbarWide">{{ t('admin9Ui.tiptapEditor.strike') }}</span></a-button
+                <template #icon
+                  ><icon-strikethrough /><span
+                    v-if="!compact && markState('strike').pressed === 'mixed'"
+                    class="a9-toolbar-mixed"
+                    aria-hidden="true"
+                    >−</span
+                  ></template
+                >
+                <template v-if="!toolbarWide" #default>{{ t('admin9Ui.tiptapEditor.strike') }}</template></a-button
               >
-            </a-tooltip>
-            <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.formatPainter')">
+            </ToolbarTooltip></template
+          >
+          <template #textColor
+            ><TextFormatToolbar
+              :key="`${textFormatRevision}-colors`"
+              :editor="editor"
+              :disabled="interactionDisabled"
+              :show-highlight="props.showHighlight"
+              :section="compact ? 'color' : 'colors'"
+              :compact="compact"
+              :embedded="false"
+              @open="openFormatOverlay"
+              @apply="finishToolbarAction"
+          /></template>
+          <template #formatPainter
+            ><ToolbarTooltip :content="t('admin9Ui.tiptapEditor.formatPainter')">
               <a-button
                 data-format-painter
                 size="small"
@@ -1765,11 +1845,12 @@
                 @click="togglePainter"
               >
                 <template #icon><icon-brush /></template>
-                <span v-if="!toolbarWide">{{ t('admin9Ui.tiptapEditor.formatPainter') }}</span></a-button
+                <template v-if="!toolbarWide" #default>{{ t('admin9Ui.tiptapEditor.formatPainter') }}</template></a-button
               >
-            </ToolbarTooltip>
-
-            <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.clearFormat')">
+            </ToolbarTooltip></template
+          >
+          <template #clearFormat
+            ><ToolbarTooltip :content="t('admin9Ui.tiptapEditor.clearFormat')">
               <a-button
                 size="small"
                 type="text"
@@ -1781,21 +1862,15 @@
                 @click="clearTextFormat"
               >
                 <template #icon><icon-eraser /></template>
-                <span v-if="!toolbarWide">{{ t('admin9Ui.tiptapEditor.clearFormat') }}</span></a-button
+                <template v-if="!toolbarWide" #default>{{ t('admin9Ui.tiptapEditor.clearFormat') }}</template></a-button
               >
-            </ToolbarTooltip>
-          </ToolbarGroup>
-        </div>
-        <div class="a9-tiptap-editor__toolbar-paragraph a9-tiptap-editor__tool-group">
-          <ToolbarGroup
-            :collapsed="toolbarNarrow"
-            :visible="toolbarMenu === 'paragraph'"
-            :label="t('admin9Ui.tiptapEditor.paragraphMenu')"
-            :disabled="interactionDisabled"
-            @update:visible="setToolbarMenu('paragraph', $event)"
+            </ToolbarTooltip></template
           >
-            <ToolbarGroup
+          <template #alignment
+            ><ToolbarGroup
               class="a9-tiptap-editor__alignment"
+              :icon-only="compact"
+              :compact="compact"
               :collapsed="!toolbarNarrow"
               :visible="toolbarMenu === 'align'"
               :label="t('admin9Ui.tiptapEditor.alignmentTools')"
@@ -1803,7 +1878,10 @@
               @update:visible="setToolbarMenu('align', $event)"
             >
               <template #trigger
-                ><icon-align-left /><span v-if="alignmentState === 'mixed'" class="a9-toolbar-mixed" aria-hidden="true"
+                ><component :is="alignmentIcons[alignmentState] ?? IconAlignLeft" /><span
+                  v-if="!compact && alignmentState === 'mixed'"
+                  class="a9-toolbar-mixed"
+                  aria-hidden="true"
                   >−</span
                 ></template
               >
@@ -1822,8 +1900,10 @@
                 @click="applyTextAlignment(align)"
                 >{{ textAlignmentLabel(align) }}</a-button
               >
-            </ToolbarGroup>
-            <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.bulletList')">
+            </ToolbarGroup></template
+          >
+          <template #bulletList
+            ><ToolbarTooltip :content="t('admin9Ui.tiptapEditor.bulletList')">
               <a-button
                 size="small"
                 :type="paragraphState('bulletList').pressed === true ? 'primary' : 'text'"
@@ -1837,15 +1917,17 @@
               >
                 <template #icon
                   ><icon-unordered-list /><span
-                    v-if="paragraphState('bulletList').pressed === 'mixed'"
+                    v-if="!compact && paragraphState('bulletList').pressed === 'mixed'"
                     class="a9-toolbar-mixed"
                     aria-hidden="true"
                     >−</span
                   ></template
-                ><span v-if="toolbarNarrow">{{ t('admin9Ui.tiptapEditor.bulletList') }}</span>
+                ><template v-if="toolbarNarrow" #default>{{ t('admin9Ui.tiptapEditor.bulletList') }}</template>
               </a-button>
-            </ToolbarTooltip>
-            <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.orderedList')">
+            </ToolbarTooltip></template
+          >
+          <template #orderedList
+            ><ToolbarTooltip :content="t('admin9Ui.tiptapEditor.orderedList')">
               <a-button
                 size="small"
                 :type="paragraphState('orderedList').pressed === true ? 'primary' : 'text'"
@@ -1859,20 +1941,22 @@
               >
                 <template #icon
                   ><icon-ordered-list /><span
-                    v-if="paragraphState('orderedList').pressed === 'mixed'"
+                    v-if="!compact && paragraphState('orderedList').pressed === 'mixed'"
                     class="a9-toolbar-mixed"
                     aria-hidden="true"
                     >−</span
                   ></template
-                ><span v-if="toolbarNarrow">{{ t('admin9Ui.tiptapEditor.orderedList') }}</span>
+                ><template v-if="toolbarNarrow" #default>{{ t('admin9Ui.tiptapEditor.orderedList') }}</template>
               </a-button>
-            </ToolbarTooltip>
-            <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.blockquote')">
+            </ToolbarTooltip></template
+          >
+          <template #blockquote
+            ><ToolbarTooltip :content="quoteLabel">
               <a-button
                 size="small"
                 :type="paragraphState('blockquote').pressed === true ? 'primary' : 'text'"
                 :disabled="interactionDisabled"
-                :aria-label="t('admin9Ui.tiptapEditor.blockquote')"
+                :aria-label="quoteLabel"
                 :aria-pressed="paragraphState('blockquote').pressed"
                 :aria-disabled="interactionDisabled || !paragraphState('blockquote').available"
                 :aria-description="toggleDescription(paragraphState('blockquote'), true)"
@@ -1881,16 +1965,17 @@
               >
                 <template #icon
                   ><icon-quote /><span
-                    v-if="paragraphState('blockquote').pressed === 'mixed'"
+                    v-if="!compact && paragraphState('blockquote').pressed === 'mixed'"
                     class="a9-toolbar-mixed"
                     aria-hidden="true"
                     >−</span
                   ></template
-                ><span v-if="toolbarNarrow">{{ t('admin9Ui.tiptapEditor.blockquote') }}</span>
+                ><template v-if="toolbarNarrow" #default>{{ quoteLabel }}</template>
               </a-button>
-            </ToolbarTooltip>
-
-            <ToolbarGroup
+            </ToolbarTooltip></template
+          >
+          <template #spacing
+            ><ToolbarGroup
               :collapsed="!toolbarNarrow"
               :visible="toolbarMenu === 'spacing'"
               :label="t('admin9Ui.tiptapEditor.typography')"
@@ -1905,246 +1990,300 @@
                   section="spacing"
                   :embedded="true"
                   @open="openFormatOverlay"
-                  @apply="finishToolbarAction" /></div
-            ></ToolbarGroup>
-          </ToolbarGroup>
-        </div>
-        <div class="a9-tiptap-editor__toolbar-insert a9-tiptap-editor__tool-group">
-          <a-popover v-model:popup-visible="linkPopupVisible" trigger="click" position="bottom" :disabled="interactionDisabled">
-            <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.link')">
-              <a-button
-                ref="linkTriggerRef"
-                size="small"
-                :type="editor?.isActive('link') ? 'primary' : 'text'"
-                :disabled="interactionDisabled"
-                :aria-label="t('admin9Ui.tiptapEditor.link')"
-                :aria-pressed="editor?.isActive('link')"
-                @click="prepareLink"
-              >
-                <template #icon><icon-link /></template>
-              </a-button>
-            </ToolbarTooltip>
-            <template #content>
-              <div ref="linkPanelRef" class="a9-tiptap-editor__link-panel" @keydown.esc.stop.prevent="cancelLink">
-                <a-input
-                  v-model="linkText"
-                  :aria-label="t('admin9Ui.tiptapEditor.linkText')"
-                  :placeholder="t('admin9Ui.tiptapEditor.linkText')"
-                />
-                <a-input
-                  v-model="linkHref"
-                  :aria-label="t('admin9Ui.tiptapEditor.link')"
-                  :placeholder="t('admin9Ui.tiptapEditor.linkPlaceholder')"
-                  allow-clear
-                  @press-enter="applyLink"
-                />
-                <div class="a9-tiptap-editor__link-actions">
-                  <a-button size="small" @click="cancelLink">{{ t('admin9Ui.tiptapEditor.cancel') }}</a-button>
-                  <a-button v-if="linkHref" size="small" @click="openLink">{{ t('admin9Ui.tiptapEditor.openLink') }}</a-button>
-                  <a-button v-if="editor?.isActive('link')" size="small" status="danger" @click="removeLink">
-                    {{ t('admin9Ui.tiptapEditor.removeLink') }}
-                  </a-button>
-                  <a-button size="small" type="primary" @click="applyLink">
-                    {{ t('admin9Ui.tiptapEditor.apply') }}
-                  </a-button>
-                </div>
-              </div>
-            </template>
-          </a-popover>
-
-          <ToolbarTooltip v-if="resolvedFileService" :content="t('admin9Ui.tiptapEditor.image')">
-            <AFilePicker
-              v-model="imagePickerValue"
-              class="a9-tiptap-editor__media-picker"
-              data-media-type="image"
-              :file-types="['image']"
-              :service="resolvedFileService"
-              :can-upload="canUploadImage"
-              :can-create-group="props.canCreateGroup"
-              :can-delete-files="props.canDeleteFiles"
-              :can-move-files="props.canMoveFiles"
-              @confirm="insertImagesFromPicker"
-              @visible-change="onMediaPickerVisibleChange"
+                  @apply="finishToolbarAction" /></div></ToolbarGroup
+          ></template>
+          <template v-for="key in compactSpacing" #[key] :key="key">
+            <TextFormatToolbar
+              :key="textFormatRevision"
+              :editor="editor"
+              :disabled="interactionDisabled"
+              section="spacing"
+              :spacing-key="key"
+              compact
+              @open="openFormatOverlay"
+              @apply="finishToolbarAction"
+            />
+          </template>
+          <template #link
+            ><a-popover
+              v-model:popup-visible="linkPopupVisible"
+              trigger="click"
+              v-bind="compact ? compactPanelPopup : { position: 'bottom' }"
+              :disabled="interactionDisabled"
             >
-              <template #trigger="{ open, disabled: pickerDisabled }">
+              <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.link')" :suppressed="linkPopupVisible">
                 <a-button
+                  ref="linkTriggerRef"
+                  size="small"
+                  :type="editor?.isActive('link') ? 'primary' : 'text'"
+                  :disabled="interactionDisabled"
+                  :aria-label="t('admin9Ui.tiptapEditor.link')"
+                  :aria-pressed="editor?.isActive('link')"
+                  @click="prepareLink"
+                >
+                  <template #icon><icon-link /></template>
+                </a-button>
+              </ToolbarTooltip>
+              <template #content>
+                <div ref="linkPanelRef" class="a9-tiptap-editor__link-panel" @keydown.esc.stop.prevent="cancelLink">
+                  <a-input
+                    v-model="linkText"
+                    :aria-label="t('admin9Ui.tiptapEditor.linkText')"
+                    :placeholder="t('admin9Ui.tiptapEditor.linkText')"
+                  />
+                  <a-input
+                    v-model="linkHref"
+                    :aria-label="t('admin9Ui.tiptapEditor.link')"
+                    :placeholder="t('admin9Ui.tiptapEditor.linkPlaceholder')"
+                    allow-clear
+                    @press-enter="applyLink"
+                  />
+                  <div class="a9-tiptap-editor__link-actions">
+                    <a-button size="small" @click="cancelLink">{{ t('admin9Ui.tiptapEditor.cancel') }}</a-button>
+                    <a-button v-if="linkHref" size="small" @click="openLink">{{
+                      t('admin9Ui.tiptapEditor.openLink')
+                    }}</a-button>
+                    <a-button v-if="editor?.isActive('link')" size="small" status="danger" @click="removeLink">
+                      {{ t('admin9Ui.tiptapEditor.removeLink') }}
+                    </a-button>
+                    <a-button size="small" type="primary" @click="applyLink">
+                      {{ t('admin9Ui.tiptapEditor.apply') }}
+                    </a-button>
+                  </div>
+                </div>
+              </template>
+            </a-popover></template
+          >
+          <template #image
+            ><ToolbarTooltip v-if="resolvedFileService" :content="t('admin9Ui.tiptapEditor.image')">
+              <AFilePicker
+                v-model="imagePickerValue"
+                class="a9-tiptap-editor__media-picker"
+                data-media-type="image"
+                :file-types="['image']"
+                :service="resolvedFileService"
+                :can-upload="canUploadImage"
+                :can-create-group="props.canCreateGroup"
+                :can-delete-files="props.canDeleteFiles"
+                :can-move-files="props.canMoveFiles"
+                @confirm="insertImagesFromPicker"
+                @visible-change="onMediaPickerVisibleChange"
+              >
+                <template #trigger="{ open, disabled: pickerDisabled }">
+                  <a-button
+                    size="small"
+                    type="text"
+                    :disabled="interactionDisabled || pickerDisabled"
+                    :aria-label="t('admin9Ui.tiptapEditor.image')"
+                    @mousedown.prevent
+                    @click="open"
+                  >
+                    <template #icon><icon-image /></template>
+                  </a-button>
+                </template>
+              </AFilePicker> </ToolbarTooltip
+          ></template>
+          <template #table
+            ><a-popover
+              v-if="!editor?.isActive('table')"
+              v-model:popup-visible="tablePopupVisible"
+              trigger="click"
+              v-bind="compact ? compactPanelPopup : { position: 'bottom' }"
+              :disabled="interactionDisabled"
+            >
+              <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.table')" :suppressed="tablePopupVisible">
+                <a-button
+                  ref="tableTriggerRef"
+                  :class="{ 'a9-table-anchor': toolbarNarrow }"
+                  :tabindex="toolbarNarrow ? -1 : 0"
+                  :aria-hidden="toolbarNarrow || undefined"
                   size="small"
                   type="text"
-                  :disabled="interactionDisabled || pickerDisabled"
-                  :aria-label="t('admin9Ui.tiptapEditor.image')"
+                  :disabled="interactionDisabled"
+                  :aria-label="t('admin9Ui.tiptapEditor.table')"
+                  :aria-expanded="tablePopupVisible"
+                  aria-haspopup="dialog"
+                  v-on="tablePickerFocus.triggerEvents"
                   @mousedown.prevent
-                  @click="open"
+                  @keydown.down.prevent="tablePopupVisible = true"
+                  @keydown.enter.prevent="tablePopupVisible = true"
+                  @keydown.space.prevent="tablePopupVisible = true"
                 >
-                  <template #icon><icon-image /></template>
+                  <template #icon><icon-apps /></template>
                 </a-button>
-              </template>
-            </AFilePicker>
-          </ToolbarTooltip>
-
-          <a-popover
-            v-if="!editor?.isActive('table')"
-            v-model:popup-visible="tablePopupVisible"
-            trigger="click"
-            position="bottom"
-            :disabled="interactionDisabled"
-          >
-            <a-button
-              ref="tableTriggerRef"
-              :class="{ 'a9-table-anchor': toolbarNarrow }"
-              :tabindex="toolbarNarrow ? -1 : 0"
-              :aria-hidden="toolbarNarrow || undefined"
-              size="small"
-              type="text"
-              :disabled="interactionDisabled"
-              :aria-label="t('admin9Ui.tiptapEditor.table')"
-              :aria-expanded="tablePopupVisible"
-              aria-haspopup="dialog"
-              @mousedown.prevent
-              @keydown.down.prevent="focusTablePicker"
-              @keydown.enter.prevent="focusTablePicker"
-              @keydown.space.prevent="focusTablePicker"
-            >
-              <template #icon><icon-apps /></template>
-            </a-button>
-            <template #content>
-              <div
-                ref="tablePickerRef"
-                class="a9-tiptap-editor__table-picker"
-                role="dialog"
-                :aria-label="t('admin9Ui.tiptapEditor.table')"
-                @keydown="onTablePickerKeydown"
-              >
-                <div class="a9-tiptap-editor__table-size" aria-live="polite">{{ tableSizeLabel }}</div>
-                <div class="a9-tiptap-editor__table-grid">
-                  <template v-for="row in 8" :key="row">
-                    <button
-                      v-for="column in 10"
-                      :key="column"
-                      type="button"
-                      class="a9-tiptap-editor__table-cell"
-                      :class="{ 'is-selected': row <= tableRows && column <= tableColumns }"
-                      :tabindex="row === tableRows && column === tableColumns ? 0 : -1"
-                      :aria-label="t('admin9Ui.tiptapEditor.tableSize', { rows: row, columns: column })"
-                      :data-table-size="`${row}-${column}`"
-                      @mouseenter="previewTable(row, column)"
-                      @focus="previewTable(row, column)"
-                      @mousedown.prevent
-                      @click="insertTable(row, column)"
-                    />
-                  </template>
-                </div>
-                <a-button
-                  size="small"
-                  @click="
-                    tablePopupVisible = false;
-                    tableTextVisible = true;
-                  "
-                  >{{ t('admin9Ui.tiptapEditor.pasteTable') }}</a-button
+              </ToolbarTooltip>
+              <template #content>
+                <div
+                  ref="tablePickerRef"
+                  class="a9-tiptap-editor__table-picker"
+                  role="dialog"
+                  tabindex="-1"
+                  :aria-label="t('admin9Ui.tiptapEditor.table')"
+                  @keydown="onTablePickerKeydown"
                 >
-              </div>
-            </template>
-          </a-popover>
-          <MediaActionMenu
-            v-else
-            :visible="tableActionsVisible"
-            :label="t('admin9Ui.tiptapEditor.table')"
-            :disabled="interactionDisabled"
-            :button-class="toolbarNarrow ? 'a9-toolbar-table-trigger a9-table-anchor' : 'a9-toolbar-table-trigger'"
-            icon-only
-            @update:visible="tableActionsVisible = $event"
+                  <div class="a9-tiptap-editor__table-size" aria-live="polite">{{ tableSizeLabel }}</div>
+                  <div class="a9-tiptap-editor__table-grid">
+                    <template v-for="row in 8" :key="row">
+                      <button
+                        v-for="column in 10"
+                        :key="column"
+                        type="button"
+                        class="a9-tiptap-editor__table-cell"
+                        :class="{ 'is-selected': row <= tableRows && column <= tableColumns }"
+                        :tabindex="row === tableRows && column === tableColumns ? 0 : -1"
+                        :aria-label="t('admin9Ui.tiptapEditor.tableSize', { rows: row, columns: column })"
+                        :data-table-size="`${row}-${column}`"
+                        @mouseenter="previewTable(row, column)"
+                        @focus="previewTable(row, column)"
+                        @mousedown.prevent
+                        @click="insertTable(row, column)"
+                      />
+                    </template>
+                  </div>
+                  <a-button
+                    size="small"
+                    @click="
+                      tablePopupVisible = false;
+                      tableTextVisible = true;
+                    "
+                    >{{ t('admin9Ui.tiptapEditor.pasteTable') }}</a-button
+                  >
+                </div>
+              </template>
+            </a-popover>
+            <MediaActionMenu
+              v-else
+              :visible="tableActionsVisible"
+              :compact="compact"
+              :focus-on-open="toolbarNarrow ? tablePickerFocus.focusPanel : undefined"
+              :label="t(compact ? 'admin9Ui.tiptapEditor.tableActions' : 'admin9Ui.tiptapEditor.table')"
+              :disabled="interactionDisabled"
+              :button-class="toolbarNarrow ? 'a9-toolbar-table-trigger a9-table-anchor' : 'a9-toolbar-table-trigger'"
+              icon-only
+              @update:visible="tableActionsVisible = $event"
+            >
+              <template #trigger><icon-apps /></template>
+              <a-button
+                v-for="action in tableActions"
+                :key="action.value"
+                type="text"
+                role="menuitem"
+                :disabled="action.disabled"
+                @click="runTableAction(action.value)"
+                >{{ t(`admin9Ui.tiptapEditor.${action.label}`) }}</a-button
+              >
+            </MediaActionMenu></template
           >
-            <template #trigger><icon-apps /></template>
-            <a-button
-              v-for="action in tableActions"
-              :key="action.value"
-              type="text"
-              role="menuitem"
-              :disabled="action.disabled"
-              @click="runTableAction(action.value)"
-              >{{ t(`admin9Ui.tiptapEditor.${action.label}`) }}</a-button
+          <template #insertMenu
+            ><ToolbarGroup
+              collapsed
+              :visible="toolbarMenu === 'insert'"
+              :label="t('admin9Ui.tiptapEditor.insertMenu')"
+              :disabled="interactionDisabled"
+              @update:visible="setToolbarMenu('insert', $event)"
             >
-          </MediaActionMenu>
-          <ToolbarGroup
-            collapsed
-            data-toolbar-menu="insert"
-            :visible="toolbarMenu === 'insert'"
-            :label="t('admin9Ui.tiptapEditor.insertMenu')"
-            :disabled="interactionDisabled"
-            @update:visible="setToolbarMenu('insert', $event)"
+              <a-button
+                v-if="resolvedFileService && props.showAttachment"
+                type="text"
+                role="menuitem"
+                :aria-label="t('admin9Ui.tiptapEditor.attachment')"
+                @click="openInsertPicker('attachment')"
+                >{{ t('admin9Ui.tiptapEditor.attachment') }}</a-button
+              >
+              <a-button
+                v-if="resolvedFileService"
+                type="text"
+                role="menuitem"
+                :aria-label="t('admin9Ui.tiptapEditor.video')"
+                @click="openInsertPicker('video')"
+                >{{ t('admin9Ui.tiptapEditor.video') }}</a-button
+              >
+              <a-button
+                v-if="resolvedFileService && props.showAudio"
+                type="text"
+                role="menuitem"
+                :aria-label="t('admin9Ui.tiptapEditor.audio')"
+                @click="openInsertPicker('audio')"
+                >{{ t('admin9Ui.tiptapEditor.audio') }}</a-button
+              >
+              <a-button
+                type="text"
+                role="menuitem"
+                :aria-label="t('admin9Ui.tiptapEditor.horizontalRule')"
+                @click="insertHorizontalRule"
+                >{{ t('admin9Ui.tiptapEditor.horizontalRule') }}</a-button
+              >
+              <a-button
+                v-if="toolbarNarrow"
+                type="text"
+                role="menuitem"
+                :aria-label="t('admin9Ui.tiptapEditor.table')"
+                v-on="tablePickerFocus.triggerEvents"
+                @click="openNarrowTable"
+                >{{ t('admin9Ui.tiptapEditor.table') }}</a-button
+              >
+            </ToolbarGroup></template
           >
-            <a-button
-              v-if="resolvedFileService && props.showAttachment"
-              type="text"
-              role="menuitem"
-              :aria-label="t('admin9Ui.tiptapEditor.attachment')"
-              @click="openInsertPicker('attachment')"
-              >{{ t('admin9Ui.tiptapEditor.attachment') }}</a-button
-            >
-            <a-button
-              v-if="resolvedFileService"
-              type="text"
-              role="menuitem"
-              :aria-label="t('admin9Ui.tiptapEditor.video')"
-              @click="openInsertPicker('video')"
-              >{{ t('admin9Ui.tiptapEditor.video') }}</a-button
-            >
-            <a-button
-              v-if="resolvedFileService && props.showAudio"
-              type="text"
-              role="menuitem"
-              :aria-label="t('admin9Ui.tiptapEditor.audio')"
-              @click="openInsertPicker('audio')"
-              >{{ t('admin9Ui.tiptapEditor.audio') }}</a-button
-            >
-            <a-button
-              type="text"
-              role="menuitem"
-              :aria-label="t('admin9Ui.tiptapEditor.horizontalRule')"
-              @click="insertHorizontalRule"
-              >{{ t('admin9Ui.tiptapEditor.horizontalRule') }}</a-button
-            >
-            <a-button
-              v-if="toolbarNarrow"
-              type="text"
-              role="menuitem"
-              :aria-label="t('admin9Ui.tiptapEditor.table')"
-              @click="openNarrowTable"
-              >{{ t('admin9Ui.tiptapEditor.table') }}</a-button
-            >
-          </ToolbarGroup>
-        </div>
-        <div v-if="$slots['toolbar-extra']" class="a9-tiptap-editor__toolbar-extra"
-          ><slot name="toolbar-extra" :disabled="interactionDisabled" :readonly="props.readonly"
-        /></div>
-        <div
-          class="a9-tiptap-editor__toolbar-history a9-tiptap-editor__tool-group"
-          role="group"
-          :aria-label="t('admin9Ui.tiptapEditor.historyTools')"
-        >
-          <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.undo')">
-            <a-button
-              size="small"
-              type="text"
-              :disabled="interactionDisabled || !editor?.can().chain().focus().undo().run()"
-              :aria-label="t('admin9Ui.tiptapEditor.undo')"
-              @click="editor?.chain().focus().undo().run()"
-            >
-              <template #icon><icon-undo /></template>
-            </a-button>
-          </ToolbarTooltip>
-          <ToolbarTooltip :content="t('admin9Ui.tiptapEditor.redo')">
-            <a-button
-              size="small"
-              type="text"
-              :disabled="interactionDisabled || !editor?.can().chain().focus().redo().run()"
-              :aria-label="t('admin9Ui.tiptapEditor.redo')"
-              @click="editor?.chain().focus().redo().run()"
-            >
-              <template #icon><icon-redo /></template>
-            </a-button>
-          </ToolbarTooltip>
-        </div>
-      </div>
+          <template v-if="$slots['toolbar-extra']" #extra
+            ><slot name="toolbar-extra" :disabled="interactionDisabled" :readonly="props.readonly"
+          /></template>
+          <template #undo
+            ><ToolbarTooltip :content="t('admin9Ui.tiptapEditor.undo')">
+              <a-button
+                size="small"
+                type="text"
+                :disabled="interactionDisabled || !editor?.can().chain().focus().undo().run()"
+                :aria-label="t('admin9Ui.tiptapEditor.undo')"
+                @click="editor?.chain().focus().undo().run()"
+              >
+                <template #icon><icon-undo /></template>
+              </a-button> </ToolbarTooltip
+          ></template>
+          <template #redo
+            ><ToolbarTooltip :content="t('admin9Ui.tiptapEditor.redo')">
+              <a-button
+                size="small"
+                type="text"
+                :disabled="interactionDisabled || !editor?.can().chain().focus().redo().run()"
+                :aria-label="t('admin9Ui.tiptapEditor.redo')"
+                @click="editor?.chain().focus().redo().run()"
+              >
+                <template #icon><icon-redo /></template>
+              </a-button> </ToolbarTooltip
+          ></template>
+          <template #highlight>
+            <TextFormatToolbar
+              :key="textFormatRevision"
+              :editor="editor"
+              :disabled="interactionDisabled"
+              section="highlight"
+              compact
+              @open="openFormatOverlay"
+              @apply="finishToolbarAction"
+            />
+          </template>
+          <template v-for="kind in compactMediaTypes" #[kind] :key="kind">
+            <ToolbarTooltip :content="t(`admin9Ui.tiptapEditor.${kind}`)"
+              ><a-button
+                size="small"
+                type="text"
+                :disabled="interactionDisabled"
+                :aria-label="t(`admin9Ui.tiptapEditor.${kind}`)"
+                @click="openInsertPicker(kind)"
+                ><template #icon><component :is="mediaIcons[kind]" /></template></a-button
+            ></ToolbarTooltip>
+          </template>
+          <template #horizontalRule
+            ><ToolbarTooltip :content="t('admin9Ui.tiptapEditor.horizontalRule')"
+              ><a-button
+                size="small"
+                type="text"
+                :disabled="interactionDisabled"
+                :aria-label="t('admin9Ui.tiptapEditor.horizontalRule')"
+                @click="insertHorizontalRule"
+                ><template #icon><icon-minus /></template></a-button></ToolbarTooltip
+          ></template> </component
+      ></div>
       <div class="a9-tiptap-editor__insert-pickers">
         <AFilePicker
           v-if="resolvedFileService && props.showAttachment"
@@ -2653,51 +2792,6 @@
     }
   }
 
-  .a9-tiptap-editor__toolbar-blocks {
-    grid-area: blocks;
-  }
-
-  .a9-tiptap-editor__toolbar-basic {
-    grid-area: basic;
-  }
-
-  .a9-tiptap-editor__toolbar-text {
-    grid-area: text;
-  }
-
-  .a9-tiptap-editor__toolbar-paragraph {
-    grid-area: paragraph;
-  }
-
-  .a9-tiptap-editor__toolbar-insert {
-    grid-area: insert;
-  }
-
-  .a9-tiptap-editor__toolbar-history {
-    grid-area: history;
-    justify-self: end;
-  }
-
-  .a9-tiptap-editor__toolbar-extra {
-    grid-column: 1 / -1;
-    min-width: 0;
-  }
-
-  .a9-tiptap-editor__toolbar-extra:empty {
-    display: none;
-  }
-
-  .is-wide > .a9-tiptap-editor__toolbar-extra {
-    grid-area: extra;
-  }
-
-  .a9-tiptap-editor__tool-group {
-    display: flex;
-    gap: 2px;
-    align-items: center;
-    min-width: 0;
-  }
-
   .a9-tiptap-editor__toolbar {
     display: grid;
     gap: 4px;
@@ -2707,26 +2801,38 @@
     background: var(--color-fill-1);
     border-bottom: 1px solid var(--color-border-2);
 
+    &.is-article-compact {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: center;
+      background: var(--color-bg-2);
+    }
+
+    &.is-compact-narrow :deep(.a9-compact-toolbar__group::before) {
+      content: none;
+    }
+
     &.is-wide {
       position: relative;
       display: flex;
       flex-wrap: wrap;
       padding-right: 80px;
 
-      > .a9-tiptap-editor__tool-group {
+      > :deep(.a9-tiptap-editor__tool-group) {
         flex: 0 0 auto;
         max-width: 100%;
       }
 
-      > .a9-tiptap-editor__toolbar-history {
+      > :deep(.a9-tiptap-editor__toolbar-history) {
         position: absolute;
         top: 6px;
         right: 8px;
       }
 
-      .a9-tiptap-editor__toolbar-basic,
-      .a9-tiptap-editor__toolbar-paragraph,
-      .a9-tiptap-editor__toolbar-insert {
+      :deep(.a9-tiptap-editor__toolbar-basic),
+      :deep(.a9-tiptap-editor__toolbar-paragraph),
+      :deep(.a9-tiptap-editor__toolbar-insert) {
         padding-left: 4px;
         border-left: 1px solid var(--color-border-2);
       }
@@ -2742,25 +2848,27 @@
       grid-template-columns: max-content minmax(0, 1fr) max-content;
     }
 
-    :deep(.arco-btn-size-small) {
-      width: 32px;
-      min-width: 32px;
-      height: 32px;
-      padding: 0;
-    }
+    &:not(.is-article-compact) {
+      :deep(.arco-btn-size-small) {
+        width: 32px;
+        min-width: 32px;
+        height: 32px;
+        padding: 0;
+      }
 
-    :deep(.a9-toolbar-group-trigger),
-    :deep(.a9-text-format-size.arco-btn-size-small),
-    :deep(.a9-tiptap-editor__block-menu.arco-btn-size-small) {
-      width: auto;
-      min-width: 0;
-      padding: 0 4px;
-      white-space: nowrap;
-    }
+      :deep(.a9-toolbar-group-trigger),
+      :deep(.a9-text-format-size.arco-btn-size-small),
+      :deep(.a9-tiptap-editor__block-menu.arco-btn-size-small) {
+        width: auto;
+        min-width: 0;
+        padding: 0 4px;
+        white-space: nowrap;
+      }
 
-    :deep(.a9-text-format-size.arco-btn-size-small),
-    :deep(.a9-tiptap-editor__block-menu.arco-btn-size-small) {
-      min-width: 58px;
+      :deep(.a9-text-format-size.arco-btn-size-small),
+      :deep(.a9-tiptap-editor__block-menu.arco-btn-size-small) {
+        min-width: 58px;
+      }
     }
 
     :deep(.a9-table-anchor) {
@@ -2869,6 +2977,7 @@
 
   .a9-tiptap-editor__table-picker {
     width: min(276px, calc(100vw - 64px));
+    outline: none;
   }
 
   .a9-tiptap-editor__table-size {

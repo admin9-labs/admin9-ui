@@ -2,7 +2,7 @@
   import { ref } from 'vue';
 
   defineOptions({ inheritAttrs: false });
-  defineProps<{ content: string }>();
+  defineProps<{ content: string; suppressed?: boolean }>();
   const hovered = ref(false);
   const focused = ref(false);
   const onFocusOut = (event: FocusEvent) => {
@@ -12,7 +12,7 @@
 </script>
 
 <template>
-  <a-tooltip :content="content" :popup-visible="hovered || focused" @popup-visible-change="hovered = $event">
+  <a-tooltip :content="content" :popup-visible="!suppressed && (hovered || focused)" @popup-visible-change="hovered = $event">
     <span v-bind="$attrs" class="a9-toolbar-tooltip" @focusin.capture="focused = true" @focusout.capture="onFocusOut"
       ><slot
     /></span>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+  import { navigateMenu } from './menu-focus';
+
   defineProps<{
     controls: {
       key: string;
@@ -18,22 +20,10 @@
     indentScope: string;
   }>();
   const emit = defineEmits<{ (event: 'select', key: string, value: string): void }>();
-  const navigate = (event: KeyboardEvent) => {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const buttons = Array.from(
-      (event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
-    );
-    if (!buttons.length) return;
-    let index = buttons.indexOf(document.activeElement as HTMLButtonElement) + (event.key === 'ArrowDown' ? 1 : -1);
-    if (event.key === 'Home') index = 0;
-    if (event.key === 'End') index = buttons.length - 1;
-    buttons[(index + buttons.length) % buttons.length]?.focus();
-  };
 </script>
 
 <template>
-  <div class="a9-spacing-options" @keydown="navigate">
+  <div class="a9-spacing-options" tabindex="-1" @keydown="navigateMenu">
     <section v-for="control in controls" :key="control.key">
       <div class="a9-spacing-options__title">{{ control.label }}：{{ control.description }}</div>
       <div v-if="control.partial" class="a9-spacing-options__hint">
@@ -68,6 +58,7 @@
   .a9-spacing-options {
     width: 280px;
     max-width: 100%;
+    outline: none;
   }
 
   .a9-spacing-options section + section {
@@ -90,6 +81,16 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
+  }
+
+  .a9-spacing-options :deep(button:focus-visible) {
+    outline: 2px solid rgb(var(--primary-6));
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+
+  .a9-spacing-options :deep(button[aria-checked='false']:not(:disabled)) {
+    color: var(--color-text-2);
   }
 
   .a9-spacing-options :deep([aria-checked='true']) {

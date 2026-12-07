@@ -126,6 +126,7 @@
     <AIconPicker model-value="" />
     <ATiptapEditor
       v-model:document-attributes="documentAttributes"
+      toolbar-layout="compact"
       :additional-extensions="[]"
       :image-crop="cropOptions"
       :show-highlight="false"

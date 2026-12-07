@@ -61,6 +61,7 @@ export interface TiptapImageCropError {
 }
 
 interface TiptapEditorCommonProps {
+  toolbarLayout?: 'default' | 'compact';
   additionalExtensions?: Extensions;
   showHighlight?: boolean;
   showAudio?: boolean;

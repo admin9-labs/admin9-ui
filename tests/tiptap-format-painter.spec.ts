@@ -226,6 +226,23 @@ describe('format painter interaction lifecycle', () => {
     expect(painter.active.value).toBe(true);
   });
 
+  it('uses the full mouse selection when the editor still has the previous drag position', async () => {
+    const { editor, painter } = mount('<p><strong>Source</strong></p><p>Target</p>');
+    arm(editor, painter);
+    editor.view.dom.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', pointerId: 1 }));
+    select(editor, 'Targe');
+    const node = editor.view.dom.lastElementChild?.firstChild;
+    const selection = document.getSelection();
+    if (!node || !selection) throw new Error('Missing target text or DOM selection');
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
+    await frame();
+    expect(editor.getHTML()).toContain('<p><strong>Target</strong></p>');
+  });
+
   it('does not auto-apply touch selections or cancelled pointers; Enter applies keyboard selections', async () => {
     const { editor, painter } = mount('<p><strong>Source</strong></p><p>Target</p>');
     arm(editor, painter);

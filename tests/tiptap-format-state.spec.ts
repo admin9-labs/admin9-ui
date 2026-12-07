@@ -38,7 +38,7 @@ async function flush() {
   });
   await nextTick();
 }
-function mount(editor: Editor, section: 'all' | 'size' | 'colors' | 'spacing' = 'all', embedded = false) {
+function mount(editor: Editor, section: 'all' | 'size' | 'colors' | 'spacing' = 'all', embedded = false, compact = false) {
   const root = document.createElement('div');
   document.body.append(root);
   const props = reactive({ disabled: false, section, embedded });
@@ -47,6 +47,7 @@ function mount(editor: Editor, section: 'all' | 'size' | 'colors' | 'spacing' = 
     render: () =>
       h(Toolbar, {
         editor,
+        compact,
         ...props,
         onApply: () => {
           applied += 1;
@@ -253,6 +254,79 @@ describe('format selection state and surgical commands', () => {
 });
 
 describe('real Arco toolbar integration', () => {
+  it('reads compact font sizes from the styled document and keeps a caret override out of existing text', async () => {
+    const editor = makeEditor('<h2>Title</h2><p>Body</p>');
+    const style = document.createElement('style');
+    style.textContent = '.ProseMirror h2 { font-size: 27px } .ProseMirror p { font-size: 15px }';
+    document.head.append(style);
+    try {
+      const initial = editor.getHTML();
+      const { root } = mount(editor, 'size', false, true);
+      const trigger = button('Font size', root);
+      await flush();
+      expect(trigger.textContent?.trim()).toBe('27px');
+      editor.commands.setTextSelection(9);
+      await flush();
+      expect(trigger.textContent?.trim()).toBe('15px');
+      expect(editor.getHTML()).toBe(initial);
+      trigger.click();
+      await flush();
+      const options = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+      expect(options.find((option) => option.getAttribute('aria-checked') === 'true')?.textContent).toContain(
+        'Follow paragraph'
+      );
+      options.find((option) => option.textContent?.trim() === '20px')?.click();
+      await flush();
+      expect(trigger.textContent?.trim()).toBe('20px');
+      expect(editor.getHTML()).toBe(initial);
+      editor.commands.insertContent('X');
+      expect(editor.getHTML()).toContain('<span style="font-size: 20px;">X</span>');
+    } finally {
+      style.remove();
+    }
+  });
+
+  it('shows the paragraph size after clearing a caret override inside explicitly sized text', async () => {
+    const editor = makeEditor('<p><span style="font-size:24px">ABC</span></p>');
+    const style = document.createElement('style');
+    style.textContent = '.ProseMirror p { font-size: 15px }';
+    document.head.append(style);
+    try {
+      editor.commands.setTextSelection(2);
+      const before = editor.getHTML();
+      const { root } = mount(editor, 'size', false, true);
+      const trigger = button('Font size', root);
+      await flush();
+      expect(trigger.textContent?.trim()).toBe('24px');
+      trigger.click();
+      await flush();
+      const options = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+      options.find((option) => option.textContent?.includes('Follow paragraph'))?.click();
+      await flush();
+      expect(trigger.textContent?.trim()).toBe('15px');
+      expect(editor.getHTML()).toBe(before);
+      editor.commands.insertContent('X');
+      expect(editor.getHTML()).toContain('>A</span>X<span');
+    } finally {
+      style.remove();
+    }
+  });
+
+  it('shows the last selected text size in either direction without formatting the range', async () => {
+    const editor = makeEditor('<p><span style="font-size:24px">AAA</span><span style="font-size:20px">BBB</span></p>');
+    const before = editor.getHTML();
+    const { root } = mount(editor, 'size', false, true);
+    const checkSelection = async (from: number, to: number) => {
+      editor.commands.setTextSelection({ from, to });
+      await flush();
+      expect(button('Font size', root).textContent?.trim()).toBe('20px');
+      expect(readInlineFormat(editor.state, 'fontSize').value).toBe('mixed');
+      expect(editor.getHTML()).toBe(before);
+    };
+    await checkSelection(2, 7);
+    await checkSelection(7, 2);
+  });
+
   it('opens the size menu on its current option and supports keyboard selection and Escape', async () => {
     const editor = makeEditor('<p>Text</p>');
     editor.commands.selectAll();
@@ -305,6 +379,38 @@ describe('real Arco toolbar integration', () => {
       expect(undoDepth(editor.state)).toBe(history);
     }
   );
+
+  it('applies foreground and background independently from the compact palettes and reopens the palette after choosing a color', async () => {
+    const editor = makeEditor('<p>ABC</p>');
+    const { root } = mount(editor, 'colors', false, true);
+    editor.commands.setTextSelection({ from: 1, to: 2 });
+    const pick = async (label: string, color: string) => {
+      const before = editor.getHTML();
+      button(label, root).click();
+      await flush();
+      expect(editor.getHTML()).toBe(before);
+      expect(button(label, root).getAttribute('aria-expanded')).toBe('true');
+      const panel = document.querySelector<HTMLElement>(`.a9-color-panel[aria-label="${label}"]`);
+      expect(panel).toBeTruthy();
+      button(color, panel ?? root).click();
+      await flush();
+    };
+    await pick('Text color', '#ff6827');
+    await pick('Highlight', '#fffed5');
+    expect(editor.getAttributes('textStyle').color).toBe('#ff6827');
+    expect(editor.getAttributes('highlight').color).toBe('#fffed5');
+    button('Highlight', root).click();
+    await flush();
+    button('Remove highlight').click();
+    await flush();
+    expect(editor.isActive('highlight')).toBe(false);
+    expect(editor.getAttributes('textStyle').color).toBe('#ff6827');
+    editor.commands.setTextSelection({ from: 2, to: 3 });
+    await pick('Text color', '#0052ff');
+    expect(editor.getAttributes('textStyle').color).toBe('#0052ff');
+    editor.commands.undo();
+    expect(editor.getHTML()).toContain('</span>BC');
+  });
 
   it('does not offer a mixed color as current or enable applying an untouched draft; retains 33 presets', async () => {
     const editor = makeEditor('<p>A<span style="color:red">B</span></p>');

@@ -1,6 +1,16 @@
 /* eslint-disable vue/one-component-per-file */
-import { createApp, defineComponent, h, KeepAlive, nextTick, ref, type App, type ComponentPublicInstance } from 'vue';
-import { Message } from '@arco-design/web-vue';
+import {
+  createApp,
+  defineComponent,
+  h,
+  KeepAlive,
+  nextTick,
+  ref,
+  type App,
+  type ComponentPublicInstance,
+  type Slots,
+} from 'vue';
+import { Button, Message } from '@arco-design/web-vue';
 import { Extension, type Editor } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
@@ -267,7 +277,7 @@ async function openMediaMenu(label: string) {
   await flush();
 }
 
-function installStubs(app: App) {
+function installStubs(app: App, button: typeof ButtonStub | typeof Button = ButtonStub) {
   app.component(
     'AModal',
     defineComponent({
@@ -297,7 +307,7 @@ function installStubs(app: App) {
   app.component('IconEraser', IconStub);
   app.component('IconBrush', IconStub);
   app.component('IconAttachment', IconStub);
-  app.component('AButton', ButtonStub);
+  app.component('AButton', button);
   app.component('ATooltip', TransparentStub);
   app.component('ADropdown', TransparentStub);
   app.component('ADoption', TransparentStub);
@@ -344,10 +354,10 @@ function getInternalEditor(instance: TiptapEditorInstance) {
   return (instance.$.setupState as { editor: Editor }).editor;
 }
 
-async function mountReactiveEditor(initialProps: Record<string, unknown>) {
+async function mountReactiveEditor(initialProps: Record<string, unknown>, slots?: Slots) {
   const props = ref(initialProps);
   const editorRef = ref<TiptapEditorInstance>();
-  const app = createApp({ setup: () => () => h(ATiptapEditor, { ...props.value, ref: editorRef }) });
+  const app = createApp({ setup: () => () => h(ATiptapEditor, { ...props.value, ref: editorRef }, slots) });
   app.use(createI18n({ legacy: false, locale: 'en-US', messages }));
   installStubs(app);
   mountedApps.push(app);
@@ -1118,6 +1128,125 @@ describe('ATiptapEditor public contract', () => {
     expect(editor.state.doc.textContent).toBe('AB');
   });
 
+  it('toggles indentation across differently indented blocks in one compact toolbar action', async () => {
+    const { editor } = await mountReactiveEditor({
+      toolbarLayout: 'compact',
+      modelValue: '<h2>Title</h2><p style="text-indent:2em">Body</p>',
+    });
+    editor.commands.selectAll();
+    await waitForEditorStateRender();
+    const before = editor.getHTML();
+    const button = document.querySelector<HTMLButtonElement>('[data-compact-tool="firstLineIndent"] button');
+    expect(button?.getAttribute('aria-pressed')).toBe('false');
+    button?.click();
+    await waitForEditorStateRender();
+    expect(editor.state.doc.firstChild?.attrs.firstLineIndent).toBe('2em');
+    expect(editor.state.doc.lastChild?.attrs.firstLineIndent).toBe('2em');
+    expect(button?.getAttribute('aria-pressed')).toBe('true');
+    button?.click();
+    expect(editor.state.doc.firstChild?.attrs.firstLineIndent).toBe('0em');
+    expect(editor.state.doc.lastChild?.attrs.firstLineIndent).toBe('0em');
+    editor.commands.undo();
+    editor.commands.undo();
+    expect(editor.getHTML()).toBe(before);
+  });
+
+  it('uses Arco small icon buttons throughout the compact toolbar, including mixed and table selections', async () => {
+    const app = createApp(ATiptapEditor, {
+      toolbarLayout: 'compact',
+      modelValue:
+        '<p><strong><span style="color: #ff0000">A</span></strong>B</p><table><tbody><tr><td>C</td></tr></tbody></table>',
+      service: {},
+    });
+    installStubs(app, Button);
+    app.use(createI18n({ legacy: false, locale: 'en-US', messages }));
+    mountedApps.push(app);
+    const editor = getInternalEditor(app.mount('#app') as TiptapEditorInstance);
+    const compoundTools = ['block', 'fontSize'];
+    const checkButtons = () => {
+      const controls = [...document.querySelectorAll<HTMLElement>('[data-compact-tool]')].filter(
+        (control) => control.dataset.compactTool !== 'extra'
+      );
+      expect(controls.map((control) => control.dataset.compactTool)).toEqual(
+        expect.arrayContaining(['highlight', 'audio', 'attachment'])
+      );
+      controls.forEach((control) => {
+        const key = control.dataset.compactTool ?? '';
+        const button = control.querySelector('button');
+        expect(button?.getAttribute('aria-label'), key).toBeTruthy();
+        expect(button?.classList.contains('arco-btn-size-small'), key).toBe(true);
+        expect(button?.classList.contains('arco-btn-only-icon'), key).toBe(!compoundTools.includes(key));
+      });
+    };
+    await flush();
+    checkButtons();
+    editor.commands.setTextSelection({ from: 1, to: 3 });
+    await waitForEditorStateRender();
+    expect(document.querySelector('[data-compact-tool="bold"] button')?.getAttribute('aria-pressed')).toBe('mixed');
+    expect(document.querySelector('[data-compact-tool="bold"] .a9-toolbar-mixed')).toBeNull();
+    expect(document.querySelectorAll('[data-compact-tool="textColor"] button')).toHaveLength(1);
+    expect(document.querySelector('[data-compact-tool="underline"] button')).not.toBeNull();
+    expect(document.querySelector('[data-compact-tool="strike"] button')).not.toBeNull();
+    checkButtons();
+    editor.commands.setTextSelection(findNodePosition(editor, 'tableCell') + 2);
+    await waitForEditorStateRender();
+    expect(document.querySelector('[data-compact-tool="table"] button')?.getAttribute('aria-label')).toBe('Table actions');
+    checkButtons();
+  });
+
+  it('distinguishes pointer selection from keyboard focus in the heading menu', async () => {
+    const { editor } = await mountReactiveEditor({ toolbarLayout: 'compact', modelValue: '<h2>Title</h2>' });
+    const trigger = document.querySelector<HTMLButtonElement>('[data-compact-tool="block"] button');
+    if (!trigger) throw new Error('Heading trigger is missing');
+    trigger.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+    await flush();
+    const menu = document.querySelector<HTMLElement>('.a9-media-menu');
+    if (!menu) throw new Error('Heading menu is missing');
+    expect(document.activeElement).toBe(menu);
+    expect(menu.querySelector('[aria-checked="true"]')?.textContent).toBe('H2');
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    expect(document.activeElement?.textContent).toBe('H3');
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(document.activeElement).toBe(trigger);
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    await flush();
+    expect(document.activeElement?.textContent).toBe('H2');
+    expect(editor.can().undo()).toBe(false);
+  });
+
+  it('keeps the text selection and history when a compact toolbar extension appears and disappears', async () => {
+    const showExtra = ref(false);
+    const onUpdate = vi.fn();
+    const { editor, props } = await mountReactiveEditor(
+      { 'toolbarLayout': 'compact', 'modelValue': '<p>Selected text</p>', 'onUpdate:modelValue': onUpdate },
+      {
+        'toolbar-extra': ({ disabled }) =>
+          showExtra.value ? [h('button', { 'data-testid': 'article-extra', disabled }, 'Import')] : [],
+      }
+    );
+    editor.commands.setTextSelection({ from: 2, to: 6 });
+    const selection = editor.state.selection.toJSON();
+    const extra = () => document.querySelector<HTMLButtonElement>('[data-testid="article-extra"]');
+    expect(extra()).toBeNull();
+    showExtra.value = true;
+    await flush();
+    expect(document.querySelectorAll('[data-testid="article-extra"]')).toHaveLength(1);
+    expect(extra()?.disabled).toBe(false);
+    extra()?.focus();
+    showExtra.value = false;
+    await flush();
+    expect(extra()).toBeNull();
+    expect(editor.state.selection.toJSON()).toEqual(selection);
+    expect(editor.can().undo()).toBe(false);
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    showExtra.value = true;
+    props.value = { ...props.value, disabled: true };
+    await flush();
+    expect(extra()?.disabled).toBe(true);
+  });
+
   it.each([
     [996, 'is-wide'],
     [800, 'is-medium'],
@@ -1140,7 +1269,7 @@ describe('ATiptapEditor public contract', () => {
       expect(document.querySelector('button[aria-label="Format painter"]')).not.toBeNull();
     } else expect(textMenu).toBeNull();
     if (Number(width) < 640) {
-      const insert = toolbar?.querySelector<HTMLButtonElement>('[data-toolbar-menu="insert"] button');
+      const insert = toolbar?.querySelector<HTMLButtonElement>('.a9-tiptap-editor__toolbar-insert .a9-toolbar-group-trigger');
       insert?.click();
       await flush();
       const tableItem = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
@@ -1828,6 +1957,64 @@ describe('ATiptapEditor public contract', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Table');
   });
 
+  it.each(['compact', 'default', 'narrow'])('focuses the table picker by input method through the %s entry', async (entry) => {
+    if (entry === 'narrow') {
+      const originalRect = HTMLElement.prototype.getBoundingClientRect;
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+        return this.classList.contains('a9-tiptap-editor') ? new DOMRect(0, 0, 320, 500) : originalRect.call(this);
+      });
+    }
+    mountEditor({ toolbarLayout: entry === 'compact' ? 'compact' : 'default' });
+    await flush();
+    const trigger = document.querySelector<HTMLButtonElement>(
+      entry === 'narrow' ? '.a9-tiptap-editor__toolbar-insert .a9-toolbar-group-trigger' : 'button[aria-label="Table"]'
+    );
+    if (!trigger) throw new Error('Missing table picker entry');
+    const press = (key: string) =>
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    const click = (button: HTMLButtonElement) =>
+      button.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true, cancelable: true }));
+    const openWithMouse = async () => {
+      click(trigger);
+      if (entry === 'narrow') {
+        await flush();
+        const item = document.querySelector<HTMLButtonElement>('button[role="menuitem"][aria-label="Table"]');
+        if (!item) throw new Error('Missing Table item in Insert menu');
+        click(item);
+      }
+      await flush();
+      expect(document.activeElement?.matches('.a9-tiptap-editor__table-picker[role="dialog"][tabindex="-1"]')).toBe(true);
+    };
+    const cancel = async () => {
+      press('Escape');
+      await flush();
+      expect(document.querySelector('.a9-tiptap-editor__table-picker')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    };
+
+    document.querySelector<HTMLButtonElement>('button[aria-label="Bold"]')?.focus();
+    await openWithMouse();
+    await cancel();
+    await openWithMouse();
+    press('ArrowRight');
+    expect(document.activeElement?.getAttribute('data-table-size')).toBe('1-2');
+    await cancel();
+
+    press('ArrowDown');
+    if (entry === 'narrow') {
+      await flush();
+      press('End');
+      const item = document.activeElement as HTMLButtonElement;
+      expect(item.getAttribute('aria-label')).toBe('Table');
+      // Native keyboard activation delivers a click with detail 0.
+      item.click();
+    }
+    await flush();
+    expect(document.activeElement?.getAttribute('data-table-size')).toBe('1-1');
+    await cancel();
+    expect(document.querySelector('table')).toBeNull();
+  });
+
   it('removes a leading empty paragraph before block media when the cursor is already in it and supports undo', async () => {
     const onUpdate = vi.fn();
     const onChange = vi.fn();
@@ -1996,7 +2183,7 @@ describe('ATiptapEditor public contract', () => {
     const instance = mountEditor({ modelValue: '<p>Toolbar state</p>', service: {} });
     await flush();
 
-    document.querySelector<HTMLButtonElement>('[data-toolbar-menu="insert"] button')?.click();
+    document.querySelector<HTMLButtonElement>('.a9-tiptap-editor__toolbar-insert .a9-toolbar-group-trigger')?.click();
     await flush();
     const ordinaryLabels = ['Bold', 'Italic', 'Insert image', 'Insert video', 'Insert audio', 'Undo', 'Redo'];
     ordinaryLabels.forEach((label) => {

@@ -160,8 +160,25 @@ export function createFormatPainter(getEditor: () => Editor | undefined, editabl
       const doc = editor?.state.doc;
       frame = requestAnimationFrame(() => {
         frame = undefined;
-        if (session !== expectedSession || editor !== getEditor() || editor?.isDestroyed || editor?.state.doc !== doc) return;
-        if (!editor?.state.selection.empty) apply();
+        if (!editor || session !== expectedSession || editor !== getEditor() || editor.isDestroyed || editor.state.doc !== doc)
+          return;
+        // A fast drag can finish before ProseMirror has observed the final DOM selection.
+        const { view, state } = editor;
+        const range = view.dom.ownerDocument.getSelection();
+        if (
+          state.selection instanceof TextSelection &&
+          range?.anchorNode &&
+          range.focusNode &&
+          view.dom.contains(range.anchorNode) &&
+          view.dom.contains(range.focusNode)
+        ) {
+          if (range.isCollapsed) return;
+          const anchor = view.posAtDOM(range.anchorNode, range.anchorOffset);
+          const head = view.posAtDOM(range.focusNode, range.focusOffset);
+          const target = TextSelection.between(state.doc.resolve(anchor), state.doc.resolve(head));
+          if (!target.eq(state.selection)) view.dispatch(state.tr.setSelection(target).setMeta('addToHistory', false));
+        }
+        if (!editor.state.selection.empty) apply();
       });
     };
     const click = (event: MouseEvent) => {
