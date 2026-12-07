@@ -11,7 +11,7 @@ import { InlineImage } from '../src/components/tiptap-editor/media-node';
 
 const editors: Editor[] = [];
 const disposers: (() => void)[] = [];
-function mount(content: string) {
+function mount(content: string, toolbar?: HTMLElement) {
   const root = document.createElement('div');
   const element = document.createElement('div');
   root.append(element);
@@ -35,7 +35,7 @@ function mount(content: string) {
     () => editor,
     () => editor.isEditable
   );
-  painter.bind(root);
+  painter.bind(root, (node) => Boolean(toolbar?.contains(node)));
   editor.on('transaction', ({ transaction }) => {
     if (transaction.docChanged) painter.cancel();
   });
@@ -92,6 +92,26 @@ describe('format painter document contract', () => {
     painter.apply();
     expect(editor.state.doc.child(1).firstChild?.marks).toEqual(editor.state.doc.firstChild?.firstChild?.marks);
     expect(editor.state.doc.child(1).firstChild?.marks.find((mark) => mark.type.name === 'highlight')?.attrs.color).toBeNull();
+  });
+
+  it('keeps the painter active on its external control and cancels on another editor', () => {
+    const toolbar = document.createElement('div');
+    const brush = toolbar.appendChild(document.createElement('button'));
+    brush.dataset.formatPainter = '';
+    document.body.append(toolbar);
+    const { editor, painter } = mount('<p><strong>Source</strong></p>', toolbar);
+    const other = mount('<p>Other</p>');
+    arm(editor, painter);
+    brush.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    brush.focus();
+    expect(painter.active.value).toBe(true);
+    brush.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(painter.active.value).toBe(false);
+    arm(editor, painter);
+    other.editor.view.dom.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(painter.active.value).toBe(false);
+    expect(other.editor.getHTML()).toBe('<p>Other</p>');
+    toolbar.remove();
   });
 
   it('uses plain heading text to clear explicit target formats without copying heading styles', () => {

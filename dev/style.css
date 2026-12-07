@@ -227,6 +227,18 @@ input {
   align-items: start;
 }
 
+.tiptap-external-bar {
+  display: flex;
+  align-items: center;
+  padding-inline-end: 4px;
+  background: var(--color-bg-2);
+}
+
+.tiptap-toolbar-host {
+  flex: 1;
+  min-width: 0;
+}
+
 .tiptap-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

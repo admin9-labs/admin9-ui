@@ -74,7 +74,7 @@ adapter 抛出 `FileUploadRejection` 中的 `unsupported-file-type` 或 `unsuppo
 
 默认工具保留完整，按段落、文字格式、列表／链接与格式操作、媒体／表格、对齐和撤销／重做分组。窄幅时分组和组内控件自然换行，保持键盘可达，不隐藏默认工具。
 
-文章页可设置 `toolbar-layout="compact"`。历史与格式操作、文字格式、段落排版和内容插入依次从左向右排列，按钮按内容占宽，相邻的同类工具一起自然换行；单组宽于容器时组内也可换行。对齐按钮显示当前方向，点击可选择其他方向。加粗、斜体、下划线、删除线与文字颜色都有独立按钮。跨格式选择时，段落和字号框显示选区末端内容的格式。`toolbar-extra` 中的业务按钮单独排在最后一组，靠所在行右端对齐，空间不足时自然换行。字号框显示光标处的实际字号，选择「跟随段落」可移除手动设置的字号。紧凑工具栏的首行缩进可一键切换：选区含不同缩进时，第一次点击统一为两字符，再次点击取消缩进。行距和字距菜单直接展示数值。编辑器容器小于 640px 时，组间只保留间距。
+文章页可设置 `toolbar-layout="compact"`。历史与格式操作、文字格式、段落排版和内容插入依次从左向右排列，按钮按内容占宽，相邻的同类工具一起自然换行；单组宽于容器时组内也可换行。对齐按钮显示当前方向，点击可选择其他方向。加粗、斜体、下划线、删除线与文字颜色都有独立按钮。跨格式选择时，段落和字号框显示选区末端内容的格式。`toolbar-extra` 中的业务按钮单独排在最后一组，靠所在行右端对齐，空间不足时自然换行。字号框显示光标处的实际字号，选择「跟随段落」可移除手动设置的字号。紧凑工具栏的首行缩进可一键切换：选区含不同缩进时，第一次点击统一为两字符，再次点击取消缩进。行距和字距菜单直接展示数值。工具栏宽度小于 640px 时，组间只保留间距。
 
 紧凑工具栏统一使用 Arco 的 `size="small"`。纯图标按钮把图标放在 `#icon` 插槽，普通、选中、禁用和混合选区使用同一点击区域。含文字或下拉箭头的按钮采用相同高度，宽度随内容变化。业务扩展可沿用下例接入。
 
@@ -89,6 +89,23 @@ adapter 抛出 `FileUploadRejection` 中的 `unsupported-file-type` 或 `unsuppo
 ```
 
 由页面实现 `openImport` 和导入对话框。无需扩展时可省略整个插槽。
+
+要把同一套格式工具栏放到正文之外，可传入宿主元素。工具栏根据宿主中的实际可用宽度换行，正文选区和撤销历史仍归当前编辑器所有。`toolbar-extra` 随工具栏一起移动。宿主可使用响应式模板 ref，目标替换时工具栏随之移动，目标清空时回到原位。外置时工具栏底边框由宿主绘制。设置 `:toolbar-split="false"` 可在内置和外置布局中隐藏组间竖线并保留组间距。
+
+```vue
+<script setup lang="ts">
+  import { ref } from 'vue';
+  import { ATiptapEditor } from '@admin9-labs/admin9-ui';
+
+  const toolbarHost = ref<HTMLElement | null>(null);
+  const body = ref('');
+</script>
+
+<template>
+  <header><div ref="toolbarHost" /></header>
+  <ATiptapEditor v-model="body" toolbar-layout="compact" :toolbar-target="toolbarHost" />
+</template>
+```
 
 格式刷显示简短状态“已复制格式，请选择目标文字”，并保留“应用格式”和“取消格式刷”。“格式刷操作帮助”可通过鼠标、触摸或键盘展开：鼠标选完目标文字自动应用，键盘选完按 `Enter`，触摸选完点“应用格式”；`Esc` 取消并返回正文。展开帮助不会应用格式或更改内容。
 
@@ -157,6 +174,8 @@ JSON 使用本组件当前 Tiptap schema，支持现有文字标记、表格以�
 | `placeholder`         | `string`                   | locale 文案         | 空内容占位符                                       |
 | `disabled`            | `boolean`                  | `false`             | 禁用编辑和工具栏                                   |
 | `readonly`            | `boolean`                  | `false`             | 只读展示并隐藏工具栏                               |
+| `toolbarSplit`        | `boolean`                  | `true`              | 按当前布局显示组间竖线；设为 false 时始终隐藏       |
+| `toolbarTarget`       | `HTMLElement \| null`      | 原位显示            | 格式工具栏的外部挂载元素                           |
 | `toolbarLayout`       | `'default' \| 'compact'`   | `'default'`            | 按容器可用空间排列文章工具与扩展操作               |
 | `minHeight`           | `number \| string`         | `240`               | 正文滚动区最小高度；数字按 px 处理                 |
 | `maxHeight`           | `number \| string`         | `min(640px, 60dvh)` | 正文滚动区最大高度；数字按 px 处理                 |

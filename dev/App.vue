@@ -128,8 +128,11 @@
   const chatFocused = new URLSearchParams(window.location.search).get('component') === 'chat';
   const tiptapFocused = new URLSearchParams(window.location.search).get('component') === 'tiptap-editor';
   const compactPreview = tiptapFocused && new URLSearchParams(window.location.search).get('layout') === 'compact';
-  const editorWidth = ref(880);
+  const externalToolbar = ref(compactPreview && new URLSearchParams(window.location.search).get('toolbar') === 'external');
+  const toolbarHost = ref<HTMLElement | null>(null);
+  const editorWidth = ref(externalToolbar.value ? 1120 : 880);
   const showEditorExtra = ref(true);
+  const toolbarSplit = ref(true);
   const editorScenario = ref<'article' | 'acceptance'>('article');
   const showAllEditorTools = computed(() => !compactPreview || editorScenario.value === 'acceptance');
   const articleValue = ref(
@@ -737,16 +740,31 @@
           </details>
           <a-space v-if="compactPreview" wrap>
             <label>
-              容器宽度上限 {{ editorWidth }}px
+              {{ externalToolbar ? '工具栏区域' : '编辑器容器' }}宽度上限 {{ editorWidth }}px
               <input v-model.number="editorWidth" type="range" min="320" max="1280" data-testid="tiptap-container-width" />
             </label>
+            <label><input v-model="externalToolbar" type="checkbox" data-testid="tiptap-external-toggle" /> 外置工具栏</label>
+            <label><input v-model="toolbarSplit" type="checkbox" data-testid="tiptap-split-toggle" /> 组间竖线</label>
             <label><input v-model="showEditorExtra" type="checkbox" data-testid="tiptap-extra-toggle" /> 显示导入 Word</label>
           </a-space>
-          <div data-testid="tiptap-container" :style="compactPreview ? { width: `min(100%, ${editorWidth}px)` } : undefined">
+          <div
+            v-if="externalToolbar && editorMode !== 'readonly'"
+            class="tiptap-external-bar"
+            :style="{ width: `min(100%, ${editorWidth}px)` }"
+          >
+            <div ref="toolbarHost" class="tiptap-toolbar-host" />
+            <TiptapImportExample v-if="showEditorExtra" :disabled="editorMode === 'disabled'" />
+          </div>
+          <div
+            data-testid="tiptap-container"
+            :style="compactPreview ? { width: `min(100%, ${externalToolbar ? 880 : editorWidth}px)` } : undefined"
+          >
             <ATiptapEditor
               :key="editorScenario"
               ref="htmlEditor"
               v-model="tiptapValue"
+              :toolbar-target="toolbarHost"
+              :toolbar-split="toolbarSplit"
               :toolbar-layout="compactPreview ? 'compact' : undefined"
               :show-audio="showAllEditorTools"
               :show-attachment="showAllEditorTools"
@@ -766,7 +784,7 @@
               data-testid="tiptap-editor"
               @image-upload-state-change="htmlUploadState = $event"
             >
-              <template v-if="compactPreview && showEditorExtra" #toolbar-extra="{ disabled, readonly }">
+              <template v-if="compactPreview && !externalToolbar && showEditorExtra" #toolbar-extra="{ disabled, readonly }">
                 <TiptapImportExample :disabled="disabled || readonly" />
               </template>
             </ATiptapEditor>

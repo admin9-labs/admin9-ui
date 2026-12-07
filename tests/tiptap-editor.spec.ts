@@ -921,6 +921,7 @@ describe('ATiptapEditor public contract', () => {
 
   it('keeps equivalent model feedback armed and cancels when a cached editor is deactivated', async () => {
     const visible = ref(true);
+    const toolbarTarget = document.body.appendChild(document.createElement('div'));
     const model = ref<TiptapDocument>({
       type: 'doc',
       content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Source' }] }],
@@ -930,7 +931,9 @@ describe('ATiptapEditor public contract', () => {
       setup: () => () =>
         h(KeepAlive, null, {
           default: () =>
-            visible.value ? h(ATiptapEditor, { ref: exposed, valueFormat: 'json', modelValue: model.value }) : null,
+            visible.value
+              ? h(ATiptapEditor, { ref: exposed, toolbarTarget, valueFormat: 'json', modelValue: model.value })
+              : null,
         }),
     });
     app.use(createI18n({ legacy: false, locale: 'en-US', messages }));
@@ -947,9 +950,11 @@ describe('ATiptapEditor public contract', () => {
     expect(document.querySelector('button[aria-label="Format painter"]')?.getAttribute('aria-pressed')).toBe('true');
     visible.value = false;
     await flush();
+    expect(toolbarTarget.querySelector('[role="toolbar"]')).toBeNull();
     visible.value = true;
     await flush();
-    expect(document.querySelector('button[aria-label="Format painter"]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(toolbarTarget.querySelector('button[aria-label="Format painter"]')?.getAttribute('aria-pressed')).toBe('false');
+    expect(getInternalEditor(exposed.value)).toBe(editor);
   });
 
   it('links selected text on URL paste without replacing the label', async () => {
@@ -1215,6 +1220,48 @@ describe('ATiptapEditor public contract', () => {
     expect(editor.can().undo()).toBe(false);
   });
 
+  it.each(['default', 'compact'])(
+    'moves a single %s toolbar between hosts without replacing the selection or history',
+    async (layout) => {
+      const first = document.createElement('div');
+      const second = document.createElement('div');
+      const sibling = first.appendChild(document.createElement('button'));
+      document.body.append(first, second);
+      const { editor, props } = await mountReactiveEditor(
+        { toolbarLayout: layout, modelValue: '<p>abcdef</p>' },
+        { 'toolbar-extra': () => [h('button', { 'data-extra': '' }, 'Extra')] }
+      );
+      const root = document.querySelector('.a9-tiptap-editor');
+      const toolbar = root?.querySelector<HTMLElement>('[role="toolbar"]');
+      if (!toolbar) throw new Error('Missing toolbar');
+      editor.commands.setTextSelection({ from: 5, to: 2 });
+      const selection = editor.state.selection.toJSON();
+      const moveTo = async (host: HTMLElement | null) => {
+        props.value = { ...props.value, toolbarTarget: host };
+        await flush();
+        expect((host ?? root)?.querySelector('[role="toolbar"]')).toBe(toolbar);
+        expect(document.querySelectorAll('.a9-tiptap-editor__toolbar')).toHaveLength(1);
+        expect(toolbar.querySelector('[data-extra]')).not.toBeNull();
+        expect(editor.state.selection.toJSON()).toEqual(selection);
+      };
+      await moveTo(first);
+      toolbar.querySelector<HTMLButtonElement>('button[aria-label="Bold"]')?.click();
+      await moveTo(second);
+      await moveTo(null);
+      expect(first.childElementCount).toBe(1);
+      expect(first.firstElementChild).toBe(sibling);
+      expect(editor.getHTML()).toBe('<p>a<strong>bcd</strong>ef</p>');
+      expect(editor.commands.undo()).toBe(true);
+      expect(editor.getHTML()).toBe('<p>abcdef</p>');
+      props.value = { ...props.value, toolbarTarget: second, disabled: true };
+      await flush();
+      expect(second.querySelector<HTMLButtonElement>('button[aria-label="Bold"]')?.disabled).toBe(true);
+      props.value = { ...props.value, readonly: true };
+      await flush();
+      expect(document.querySelector('.a9-tiptap-editor__toolbar')).toBeNull();
+    }
+  );
+
   it('keeps the text selection and history when a compact toolbar extension appears and disappears', async () => {
     const showExtra = ref(false);
     const onUpdate = vi.fn();
@@ -1254,7 +1301,9 @@ describe('ATiptapEditor public contract', () => {
   ])('adapts toolbar groups to a %s pixel editor container', async (width, mode) => {
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
-      return this.classList.contains('a9-tiptap-editor') ? new DOMRect(0, 0, Number(width), 500) : originalRect.call(this);
+      return this.classList.contains('a9-tiptap-editor__toolbar')
+        ? new DOMRect(0, 0, Number(width), 500)
+        : originalRect.call(this);
     });
     const { editor } = await mountReactiveEditor({ modelValue: '<p>Text</p>' });
     const toolbar = document.querySelector('.a9-tiptap-editor__toolbar');
@@ -1353,7 +1402,7 @@ describe('ATiptapEditor public contract', () => {
     );
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
-      return this.classList.contains('a9-tiptap-editor') ? new DOMRect(0, 0, width, 500) : originalRect.call(this);
+      return this.classList.contains('a9-tiptap-editor__toolbar') ? new DOMRect(0, 0, width, 500) : originalRect.call(this);
     });
     try {
       const { props } = await mountReactiveEditor({ modelValue: '<p>Resize</p>' });
@@ -1961,7 +2010,7 @@ describe('ATiptapEditor public contract', () => {
     if (entry === 'narrow') {
       const originalRect = HTMLElement.prototype.getBoundingClientRect;
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
-        return this.classList.contains('a9-tiptap-editor') ? new DOMRect(0, 0, 320, 500) : originalRect.call(this);
+        return this.classList.contains('a9-tiptap-editor__toolbar') ? new DOMRect(0, 0, 320, 500) : originalRect.call(this);
       });
     }
     mountEditor({ toolbarLayout: entry === 'compact' ? 'compact' : 'default' });

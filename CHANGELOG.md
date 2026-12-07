@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- ATiptapEditor 新增 `toolbarTarget`，支持将现有格式工具栏挂载到外部容器并按其宽度排列。外置时省略工具栏底边框，`toolbarSplit` 可控制组间竖线。
+
 ## [0.32.0] - 2026-12-08
 
 ### Added

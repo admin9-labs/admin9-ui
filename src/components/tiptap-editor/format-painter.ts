@@ -129,8 +129,8 @@ export function createFormatPainter(getEditor: () => Editor | undefined, editabl
     }
     if (!editor.isDestroyed) focus();
   };
-  const bind = (root: HTMLElement) => {
-    const inside = (target: EventTarget | null) => target instanceof Node && root.contains(target);
+  const bind = (root: HTMLElement, insideToolbar?: (node: Node) => boolean) => {
+    const inside = (target: EventTarget | null) => target instanceof Node && (root.contains(target) || insideToolbar?.(target));
     const prose = (target: EventTarget | null) => {
       const editor = getEditor();
       return target instanceof Node && Boolean(editor?.view.dom.contains(target));
@@ -182,10 +182,10 @@ export function createFormatPainter(getEditor: () => Editor | undefined, editabl
       });
     };
     const click = (event: MouseEvent) => {
-      if (active.value && !controls(event.target) && !prose(event.target)) cancel();
+      if (active.value && inside(event.target) && !controls(event.target) && !prose(event.target)) cancel();
     };
     const keydown = (event: KeyboardEvent) => {
-      if (!active.value) return;
+      if (!active.value || !inside(event.target)) return;
       pointerCancel();
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -217,6 +217,7 @@ export function createFormatPainter(getEditor: () => Editor | undefined, editabl
       }
     };
     const focusout = (event: FocusEvent) => {
+      if (!active.value || !inside(event.target)) return;
       if (event.relatedTarget) {
         if (!inside(event.relatedTarget)) cancel();
       } else {
@@ -234,18 +235,18 @@ export function createFormatPainter(getEditor: () => Editor | undefined, editabl
     document.addEventListener('pointerup', up);
     document.addEventListener('pointercancel', pointerCancel);
     window.addEventListener('blur', cancel);
-    root.addEventListener('click', click, true);
-    root.addEventListener('keydown', keydown, true);
-    root.addEventListener('focusout', focusout);
+    document.addEventListener('click', click, true);
+    document.addEventListener('keydown', keydown, true);
+    document.addEventListener('focusout', focusout);
     inputEvents.forEach((name) => root.addEventListener(name, input, true));
     detach = () => {
       document.removeEventListener('pointerdown', down, true);
       document.removeEventListener('pointerup', up);
       document.removeEventListener('pointercancel', pointerCancel);
       window.removeEventListener('blur', cancel);
-      root.removeEventListener('click', click, true);
-      root.removeEventListener('keydown', keydown, true);
-      root.removeEventListener('focusout', focusout);
+      document.removeEventListener('click', click, true);
+      document.removeEventListener('keydown', keydown, true);
+      document.removeEventListener('focusout', focusout);
       inputEvents.forEach((name) => root.removeEventListener(name, input, true));
     };
   };

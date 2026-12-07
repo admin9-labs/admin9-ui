@@ -63,6 +63,7 @@
   const htmlContent = ref('<p>HTML model</p>');
   const jsonContent = ref<TiptapDocument>({ type: 'doc', content: [{ type: 'paragraph' }] });
   const editorRef = ref<InstanceType<typeof ATiptapEditor>>();
+  const toolbarHost = ref<HTMLElement | null>(null);
   const onHTMLChange = (value: string) => {
     htmlContent.value = value;
   };
@@ -124,9 +125,12 @@
       can-move-files
     />
     <AIconPicker model-value="" />
+    <div ref="toolbarHost" />
     <ATiptapEditor
       v-model:document-attributes="documentAttributes"
       toolbar-layout="compact"
+      :toolbar-target="toolbarHost"
+      :toolbar-split="false"
       :additional-extensions="[]"
       :image-crop="cropOptions"
       :show-highlight="false"

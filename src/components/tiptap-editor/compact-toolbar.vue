@@ -52,7 +52,7 @@
     inset-inline-start: -7px;
     width: 1px;
     height: 14px;
-    background: var(--color-border-2);
+    background: var(--a9-toolbar-split-color, var(--color-border-2));
     content: '';
   }
 
