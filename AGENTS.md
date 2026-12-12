@@ -9,11 +9,20 @@ Public APIs must be components that fill broadly needed gaps in Arco Design Vue,
 Do not expose general-purpose hooks, utility functions, or consuming-app infrastructure. `useLoading` and `useVisible` are internal implementation details only.
 The Admin9 `Grid`, `GridToolbar`, and `GridTable` family belongs to the application shared layer and must not move here.
 
+## Task guide
+
+- New components: check [DESIGN.md](./DESIGN.md) for scope, existing Arco coverage, and component boundaries before implementation.
+- Public API changes: follow the API consistency rules in [DESIGN.md](./DESIGN.md). Check runtime behavior, public types, component docs, tests, and `tests/consumer-fixture` together.
+- Layout or interaction changes: use ego lite to verify the affected scenarios in [browser acceptance](./CONTRIBUTING.md#全组件契约验收).
+- Localization changes: check both locales and language switching. For integration changes, follow [vue-i18n compatibility checks](./CONTRIBUTING.md#vue-i18n-消费兼容性).
+- Dependency changes: check the published `peerDependencies` and verify affected consumer configurations with the packed library.
+- Release preparation: follow [RELEASING.md](./RELEASING.md). Keep operational release details out of consumer-facing documentation.
+
 ## Commands
 
 Repository development and CI use Node 24 with pnpm 10.5.2. This is a repository toolchain baseline, not a package-consumer runtime restriction. Do not add a repository-only `packageManager` pin to the published manifest.
 
-Contributor setup and routine checks are documented in `CONTRIBUTING.md`. The release runbook is `RELEASING.md`; keep operational release details out of consumer-facing documentation.
+Contributor setup and routine checks are documented in [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ```bash
 corepack pnpm@10.5.2 install --frozen-lockfile
