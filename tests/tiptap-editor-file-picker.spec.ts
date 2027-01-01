@@ -46,6 +46,7 @@ const files: Record<'image' | 'video' | 'audio', FileItem> = {
     type: 'audio',
     groupId: null,
     url: '/media/guide.mp3',
+    thumbnail: '/media/guide.jpg',
     status: 'ready',
   },
 };
@@ -325,6 +326,38 @@ describe('ATiptapEditor real AFilePicker integration', () => {
 
     const media = new DOMParser().parseFromString(instance.getHTML(), 'text/html').querySelector(tagName);
     expect(media?.getAttribute('src')).toBe(currentFiles[type].url);
+    if (type === 'audio') expect(media?.hasAttribute('poster')).toBe(false);
+  });
+
+  it.each([
+    ['Insert', '/media/travel.jpg', '/media/travel.jpg'],
+    ['Insert', undefined, null],
+    ['Insert', 'data:image/png;base64,AAAA', null],
+    ['Replace', 'https://cdn.example.com/new.jpg', 'https://cdn.example.com/new.jpg'],
+    ['Replace', undefined, null],
+    ['Replace', 'blob:temporary', null],
+  ] as const)('%s video with thumbnail %s uses only the selected safe poster', async (action, thumbnail, poster) => {
+    const service = makeService({ ...files, video: { ...files.video, thumbnail } });
+    const instance = mountEditor({
+      modelValue: action === 'Replace' ? '<video src="/old.mp4" poster="/old.jpg"></video>' : '<p>Before</p>',
+      service,
+    });
+    await flush();
+    if (action === 'Replace') {
+      selectMediaNode(internalEditor(instance), 'video');
+      await flush();
+    }
+
+    click(`button[aria-label="${action} video"]`);
+    await flush();
+    click('[data-file-id="video-1"] .a9-file-picker__checkbox');
+    await confirmPicker();
+    await flush();
+
+    const videos = new DOMParser().parseFromString(instance.getHTML(), 'text/html').querySelectorAll('video');
+    expect(videos).toHaveLength(1);
+    expect(videos[0].getAttribute('src')).toBe(files.video.url);
+    expect(videos[0].getAttribute('poster')).toBe(poster);
   });
 
   it('opens replacement with the selected media type and replaces only that node', async () => {

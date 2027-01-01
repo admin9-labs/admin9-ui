@@ -256,7 +256,9 @@ HTML 与 JSON 模型均支持格式刷，继续使用原有内容更新事件及
 
 ## 安全边界
 
-全部媒体节点只接受 HTTP(S) 或相对 URL。视频和音频序列化时固定输出 `controls` 和 `preload="metadata"`，不会保留 `autoplay`。视频额外保留安全的 HTTP(S) 或相对 `poster` 封面 URL；音频不接受 poster。类型不匹配、URL 为空或协议不安全的素材不会插入或替换正文。
+全部媒体节点只接受 HTTP(S) 或相对 URL。视频和音频序列化时固定输出 `controls` 和 `preload="metadata"`，不会保留 `autoplay`。视频保留安全的 `poster` 封面 URL，音频不接受 `poster`。素材类型不匹配、`url` 为空或协议不安全时，编辑器不会插入或替换该素材。
+
+通过素材库插入或替换视频时，编辑器使用所选文件的安全 `FileItem.thumbnail` 作为 `poster`。缩略图缺失或地址不安全时，视频仍可正常插入或替换，且不会沿用旧封面。
 
 编辑器会按 Tiptap schema 解析输入，但不代替服务端内容安全策略。HTML 和 JSON 都需要服务端校验；应用在公开页面渲染保存或转换得到的 HTML 前，仍需按自身允许标签、属性和 URL 协议执行可信 HTML 清洗。
 

@@ -1327,6 +1327,12 @@
     return insertMediaContent(content, type === 'blockImage', 'image', valid);
   };
 
+  const mediaSourceAttributes = (item: FileItem & { url: string }) => ({
+    src: item.url,
+    title: item.name,
+    ...(item.type === 'video' ? { poster: isSafeMediaUrl(item.thumbnail) ? item.thumbnail : null } : {}),
+  });
+
   const insertMedia = (items: FileItem[], mediaType: 'video' | 'audio') => {
     if (!items.length) return false;
     const { valid, rejected } = partitionMediaSelection(items, mediaType);
@@ -1335,8 +1341,7 @@
     const content = valid.map((item) => ({
       type: mediaType,
       attrs: {
-        src: item.url,
-        title: item.name,
+        ...mediaSourceAttributes(item),
         width: mediaType === 'video' ? '100%' : 'standard',
         align: 'left',
       },
@@ -1415,8 +1420,7 @@
       reportMediaError('replace', expectedType, 'invalid-selection', items, rejected.length ? rejected : items);
       return false;
     }
-    const replacement = valid[0];
-    if (!updateSelectedMedia({ src: replacement.url, title: replacement.name })) {
+    if (!updateSelectedMedia(mediaSourceAttributes(valid[0]))) {
       reportMediaError('replace', expectedType, 'command-failed', items, []);
       return false;
     }
